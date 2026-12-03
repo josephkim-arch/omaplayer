@@ -15,9 +15,9 @@
 
 <br><br>
 
-<a href="https://github.com/verified-human-42/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4"><img src="docs/demo.webp" width="860" alt="OmaPlayer in motion: the right-click menu, subtitles in four legacy encodings, live theme switching, and picture in picture"></a>
+<a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4"><img src="docs/demo.webp" width="860" alt="OmaPlayer in motion: the right-click menu, subtitles in four legacy encodings, live theme switching, and picture in picture"></a>
 
-<b> Highlights. The full demo, with sound (72 s) <br> <a href="https://github.com/verified-human-42/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4">omaplayer-demo.mp4</a> </b>
+<b> Highlights. The full demo, with sound (72 s) <br> <a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4">omaplayer-demo.mp4</a> </b>
 
 </div>
 
@@ -55,11 +55,11 @@ had, doesn't run here.
 Copy and paste this into a terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/verified-human-42/omaplayer/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 ```
 
 It installs the prebuilt package from the
-[latest release](https://github.com/verified-human-42/omaplayer/releases/latest) with
+[latest release](https://github.com/josephkim-arch/omaplayer/releases/latest) with
 pacman, so there's nothing to compile, and OmaPlayer shows up in the launcher.
 `omarchy-update` keeps it up to date from then on; `sudo pacman -R omaplayer`
 removes it. To compile instead,

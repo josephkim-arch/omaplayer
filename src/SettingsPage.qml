@@ -315,13 +315,13 @@ Popup {
                         title: "OmaPlayer", note: qsTr("A media player for Omarchy, built on mpv."),
                         rows: [
                             { type: "fact", label: qsTr("Version"), value: Qt.application.version,
-                              url: "https://github.com/verified-human-42/omaplayer/releases" },
+                              url: "https://github.com/josephkim-arch/omaplayer/releases" },
                             { type: "fact", label: qsTr("Updates"),
                               value: settings.updatesWithOmarchy() ? qsTr("With omarchy-update") : qsTr("Run the install line again") },
-                            { type: "fact", label: qsTr("Website"), value: "github.com/verified-human-42/omaplayer",
-                              url: "https://github.com/verified-human-42/omaplayer" },
+                            { type: "fact", label: qsTr("Website"), value: "github.com/josephkim-arch/omaplayer",
+                              url: "https://github.com/josephkim-arch/omaplayer" },
                             { type: "fact", label: qsTr("License"), value: "GPL-3.0",
-                              url: "https://github.com/verified-human-42/omaplayer/blob/main/LICENSE" },
+                              url: "https://github.com/josephkim-arch/omaplayer/blob/main/LICENSE" },
                             { type: "fact", label: "mpv", value: player.get("mpv-version") },
                             { type: "fact", label: "FFmpeg", value: player.get("ffmpeg-version") },
                             // Paths open their folder in the file manager.

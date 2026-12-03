@@ -3,7 +3,7 @@
 # package. It takes the prebuilt package from the latest release, so there's
 # nothing to compile:
 #
-#   curl -fsSL https://raw.githubusercontent.com/verified-human-42/omaplayer/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 #
 # Options, after `bash -s --`:
 #   --build   compile the latest release here instead of downloading it
@@ -12,7 +12,7 @@
 # Run it again to update. Remove with: sudo pacman -R omaplayer
 set -euo pipefail
 
-repo=verified-human-42/omaplayer
+repo=josephkim-arch/omaplayer
 mode=prebuilt
 case ${1:-} in
 --build) mode=build ;;
@@ -49,12 +49,12 @@ install_update_hook() {
 # Remove this file to stop it.
 installed=$(pacman -Q omaplayer 2>/dev/null | awk '{print $2}')
 [[ -n $installed ]] || exit 0
-latest=$(curl -fsSL --max-time 10 https://api.github.com/repos/verified-human-42/omaplayer/releases/latest |
+latest=$(curl -fsSL --max-time 10 https://api.github.com/repos/josephkim-arch/omaplayer/releases/latest |
   grep -o '"tag_name": *"v[^"]*"' | sed 's/.*"v\(.*\)"/\1/')
 [[ -n $latest ]] || exit 0
 (($(vercmp "$latest-1" "$installed") > 0)) || exit 0
 echo "Updating OmaPlayer ${installed%-*} to $latest"
-curl -fsSL https://raw.githubusercontent.com/verified-human-42/omaplayer/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 HOOK
 }
 

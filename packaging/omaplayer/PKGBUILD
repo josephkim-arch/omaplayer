@@ -1,10 +1,10 @@
-# Maintainer: Joseph <263787421+verified-human-42@users.noreply.github.com>
+# Maintainer: Joseph <263787421+josephkim-arch@users.noreply.github.com>
 pkgname=omaplayer
 pkgver=1.0.0
 pkgrel=1
 pkgdesc='Omarchy-native media player built on mpv'
 arch=('x86_64' 'aarch64')
-url='https://github.com/verified-human-42/omaplayer'
+url='https://github.com/josephkim-arch/omaplayer'
 license=('GPL-3.0-only')
 depends=('mpv' 'qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'xdg-desktop-portal' 'hicolor-icon-theme')
 makedepends=('pkgconf')
