@@ -62,14 +62,20 @@ MenuItem {
         font.bold: true
     }
 
+    // The menus inset their rows from the border, so the highlight keeps
+    // inside the rounded corners; its own corners follow them.
     background: Rectangle {
         implicitWidth: 220
+        radius: Math.max(0, theme.radius - 4)
         color: entry.highlighted ? theme.selection : "transparent"
 
         Rectangle {
             visible: entry.highlighted
+            x: theme.radius > 0 ? 3 : 0
             width: 2
-            height: parent.height
+            height: theme.radius > 0 ? parent.height - 10 : parent.height
+            anchors.verticalCenter: parent.verticalCenter
+            radius: 1
             color: theme.accent
         }
     }

@@ -37,6 +37,13 @@ int main(int argc, char *argv[]) {
     // render the controls with OpenGL as well.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 
+    // Omarchy's Qt platform theme (qtengine) reports no hover effects, and
+    // Qt Quick Controls then leave hover off: menu rows wouldn't highlight
+    // or open their submenus under the pointer. Turn it on unless the user
+    // has chosen otherwise.
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_HOVER_ENABLED"))
+        qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
+
     QGuiApplication app(argc, argv);
     qCInfo(lcTiming, "app created at %lld", QDateTime::currentMSecsSinceEpoch());
     app.setApplicationName("omaplayer");

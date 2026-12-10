@@ -11,6 +11,10 @@ Menu {
     id: master
 
     topPadding: 6
+
+    leftPadding: 4
+
+    rightPadding: 4
     bottomPadding: 6
     delegate: MenuEntry {}
 
@@ -49,6 +53,8 @@ Menu {
             // group's actions follow them.
             readonly property int listsOnTop: modelData.id === "subtitles" ? 2 : modelData.id === "audio" || modelData.id === "video" ? 1 : 0
             topPadding: 6
+            leftPadding: 4
+            rightPadding: 4
             bottomPadding: 6
             delegate: MenuEntry {}
             background: Rectangle {

@@ -5,6 +5,8 @@ import QtQuick.Controls.Material
 // A submenu of the right-click menu, drawn like the menu itself.
 Menu {
     topPadding: 6
+    leftPadding: 4
+    rightPadding: 4
     bottomPadding: 6
     delegate: MenuEntry {}
 
