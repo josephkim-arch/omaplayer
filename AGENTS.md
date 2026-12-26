@@ -46,6 +46,7 @@ src/subtitles.{h,cpp}    finds subtitle files beside a video, decodes them to UT
 src/sami.{h,cpp}         SMI files: one SRT per language class (KRCC, ENCC, …)
 src/theme.{h,cpp}        Omarchy palette + Hyprland rounding, followed live
 src/clipsaver.{h,cpp}    the A-B range as a file, copied by ffmpeg
+src/music.{h,cpp}        a song's title, artist, album, and cover, for MusicView
 src/thumbnailer.{h,cpp}  the timeline's previews: a second, low-priority mpv on a thread
 src/translator.{h,cpp}   Omarchy language, followed live; catalogs in src/i18n/
 src/portalfilepicker.*   open dialogs through xdg-desktop-portal
@@ -53,7 +54,7 @@ src/mpris.{h,cpp}        MPRIS on the session bus: media keys, playerctl, the Om
 src/desktop.{h,cpp}      the window on Hyprland: picture in picture, the noidle tag
 src/Main.qml             the window: layout, shortcuts, mouse, OSD wording
 src/*.qml                one component per file (ControlBar, SeekBar, Osd, IdleScreen,
-                         PlaylistPanel, PlaybackInfo, MasterMenu, ShortcutSheet, SettingsPage,
+                         PlaylistPanel, MusicView, PlaybackInfo, MasterMenu, ShortcutSheet, SettingsPage,
                          GoToTime, Buffering, RecentFile, Card…)
 src/resources.qrc        every QML file, icon, and catalog, compiled in
 tests/                   Qt Test suite, offscreen
@@ -132,6 +133,11 @@ pkgbuild/                PKGBUILD, .desktop, icon
   off. "End of this file" is mpv's `keep-open=always`, put back only when
   playback goes on (`applyKeepOpen`): taken back at the end, mpv moves to the
   next file at once.
+- **Music.** With sound and no video but cover art, `MusicView` covers the
+  picture. `Music` takes the cover mpv found: a file beside the song as it is,
+  one inside it through ffmpeg. The last song stays up until the next one's
+  tracks are known. Lyrics are the subtitle track's text, since mpv's own
+  subtitles are underneath. A song doesn't keep the screen awake.
 - **Timeline previews.** `Thumbnailer` starts a second mpv the first time the
   pointer is on the timeline: software decoding, keyframes only, shrunk in the
   filter chain, on niced threads so playback comes first. Only the newest

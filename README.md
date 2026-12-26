@@ -32,6 +32,8 @@ had, doesn't run here.
 - **Your hands already know it.** PotPlayer's keys, the right-click master menu,
   the docked bar, Tab for info, and the wheel for volume. The Linux classics
   (`Ctrl+,`, `Ctrl+Q`, `F11`) work too, and every key can be rebound.
+- **Music looks like music.** A song shows its cover, title, artist, and album,
+  with lyrics when there's an `.lrc` file beside it.
 - **The PotPlayer toolbox, minus the bloat.** A-B repeat, clips,
   go to time, screenshots, brightness and contrast on the keyboard, audio sync, chapters,
   a second subtitle for learning languages, and one window for every file you

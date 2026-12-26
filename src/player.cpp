@@ -51,6 +51,8 @@ enum Observed : quint64 {
     LoopStart,
     LoopEnd,
     AtEnd,
+    SubtitleText,
+    SubtitlesShown,
     Network,
     CacheTime,
     Starved,
@@ -218,6 +220,8 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     mpv_observe_property(m_mpv, LoopStart, "ab-loop-a", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, LoopEnd, "ab-loop-b", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, AtEnd, "eof-reached", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, SubtitleText, "sub-text", MPV_FORMAT_STRING);
+    mpv_observe_property(m_mpv, SubtitlesShown, "sub-visibility", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, Network, "demuxer-via-network", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, CacheTime, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, Starved, "paused-for-cache", MPV_FORMAT_FLAG);
@@ -479,6 +483,8 @@ void Player::handleProperty(quint64 id, const QVariant &value) {
     // A time once set; "no" otherwise.
     case LoopStart: update(m_loopStart, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
     case LoopEnd: update(m_loopEnd, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
+    case SubtitleText: update(m_subtitleText, value.toString(), &Player::subtitleTextChanged); break;
+    case SubtitlesShown: update(m_subtitlesShown, value.toBool(), &Player::subtitleTextChanged); break;
     case AtEnd:
         if (value.toBool() && m_sleepTimer < 0) {
             m_sleptAtEnd = true;

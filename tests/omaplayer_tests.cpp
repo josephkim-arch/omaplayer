@@ -28,6 +28,7 @@
 #include "mpris.h"
 #include "sami.h"
 #include "textencoding.h"
+#include "music.h"
 #include "player.h"
 #include "settings.h"
 #include "subtitles.h"
@@ -1003,6 +1004,75 @@ private slots:
         }
         if (exact)
             QVERIFY2(qAbs(check.duration() - 3) < 0.3, qPrintable(QString::number(check.duration())));
+    }
+
+    void songsShowTheirCover()
+    {
+        QTemporaryDir dir;
+        const auto ffmpeg = [](const QStringList &arguments) {
+            QProcess process;
+            process.start("ffmpeg", QStringList{"-v", "error", "-y"} + arguments);
+            return process.waitForFinished(30000) && process.exitCode() == 0;
+        };
+        const auto cover = [&](const QString &name, const QString &colour, const QString &size) {
+            return ffmpeg({"-f", "lavfi", "-i", "color=" + colour + ":s=" + size, "-frames:v", "1", dir.filePath(name)});
+        };
+        const QStringList tone{"-f", "lavfi", "-i", "sine", "-t", "20"};
+        QDir(dir.path()).mkdir("folder");
+        QVERIFY(cover("red.png", "red", "300x300") && cover("folder/cover.jpg", "blue", "400x200"));
+        const QString inside = dir.filePath("inside.mp3"), beside = dir.filePath("folder/beside.ogg");
+        const QString plain = dir.filePath("03. No tags.wav"), video = makeClip(dir.filePath("video.mkv"), 5);
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine", "-i", dir.filePath("red.png"), "-t", "20", "-map", "0", "-map", "1", "-c:v", "copy",
+                        "-disposition:v", "attached_pic", "-metadata", "title=Song", "-metadata", "artist=Singer", "-metadata", "album=Album", inside}));
+        QVERIFY(ffmpeg(tone + QStringList{"-metadata", "title=Other", beside}));
+        QVERIFY(ffmpeg(tone + QStringList{plain}));
+        write(dir.filePath("inside.srt"), "1\n00:00:00,000 --> 00:00:19,000\nLa la la\n");
+
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        Music music(&player);
+        const std::unique_ptr<QQuickImageProvider> provider(music.provider());
+        const auto picture = [&] {
+            QSize size;
+            return provider->requestImage(QString(), &size, QSize());
+        };
+        QVERIFY(!music.active());
+
+        QVERIFY(loadPaused(player, inside));
+        QTRY_VERIFY(music.active());
+        QTRY_VERIFY(!music.cover().isEmpty());
+        QCOMPARE(music.title(), QString("Song"));
+        QCOMPARE(music.artist(), QString("Singer"));
+        QCOMPARE(music.album(), QString("Album"));
+        QCOMPARE(picture().size(), QSize(300, 300));
+        QVERIFY(picture().pixelColor(5, 5).red() > 200);
+        // Its lyrics, unless subtitles are hidden.
+        QTRY_COMPARE(player.subtitleText(), QString("La la la"));
+        player.command({"set", "sub-visibility", "no"});
+        QTRY_COMPARE(player.subtitleText(), QString());
+
+        // From song to song it never stops being music.
+        QSignalSpy changed(&music, &Music::changed);
+        bool stopped = false;
+        connect(&music, &Music::changed, this, [&] { stopped |= !music.active(); });
+        QVERIFY(loadPaused(player, beside));
+        QTRY_COMPARE(music.title(), QString("Other"));
+        QTRY_COMPARE(picture().size(), QSize(400, 200));
+        QVERIFY(picture().pixelColor(5, 5).blue() > 200);
+        QCOMPARE(music.artist(), QString());
+
+        QVERIFY(loadPaused(player, plain));
+        QTRY_COMPARE(music.title(), QString("03. No tags"));
+        QTRY_VERIFY(music.cover().isEmpty());
+        QVERIFY(!stopped);
+
+        // A video isn't, though it has sound; nor is an empty window.
+        QVERIFY(loadPaused(player, video));
+        QTRY_VERIFY(!music.active());
+        QVERIFY(loadPaused(player, plain));
+        QTRY_VERIFY(music.active());
+        player.stop();
+        QTRY_VERIFY(!music.active());
     }
 
     void sleepTimerPauses()

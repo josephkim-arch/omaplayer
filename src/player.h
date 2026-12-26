@@ -29,6 +29,8 @@ class Player : public QObject {
     Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
     Q_PROPERTY(double speed READ speed NOTIFY speedChanged)
     Q_PROPERTY(double subDelay READ subDelay NOTIFY subDelayChanged)
+    // The subtitle on now, for a song's lyrics: empty when they're hidden.
+    Q_PROPERTY(QString subtitleText READ subtitleText NOTIFY subtitleTextChanged)
     Q_PROPERTY(double audioDelay READ audioDelay NOTIFY audioDelayChanged)
     // The A-B repeat's ends in seconds, -1 where one isn't set.
     Q_PROPERTY(double loopStart READ loopStart NOTIFY loopChanged)
@@ -77,6 +79,7 @@ public:
     double volume() const { return m_volume; }
     bool muted() const { return m_muted; }
     double speed() const { return m_speed; }
+    QString subtitleText() const { return m_subtitlesShown ? m_subtitleText : QString(); }
     double subDelay() const { return m_subDelay; }
     double audioDelay() const { return m_audioDelay; }
     double loopStart() const { return m_loopStart; }
@@ -187,6 +190,7 @@ signals:
     void mutedChanged();
     void speedChanged();
     void subDelayChanged();
+    void subtitleTextChanged();
     void audioDelayChanged();
     void loopChanged();
     void bufferedChanged();
@@ -265,6 +269,8 @@ private:
     bool m_holdAtEnd = true;
     QByteArray m_keepOpen = "yes";
     double m_subDelay = 0;
+    QString m_subtitleText;
+    bool m_subtitlesShown = true;
     // Where a line was last heard and seen, and the delay and track it was
     // seen with. Negative when there's no mark.
     double m_heardAt = -1;

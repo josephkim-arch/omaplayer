@@ -22,6 +22,7 @@ HEADERS += \
     src/settings.h \
     src/theme.h \
     src/clipsaver.h \
+    src/music.h \
     src/thumbnailer.h \
     src/timing.h \
     src/translator.h \
@@ -40,6 +41,7 @@ SOURCES += \
     src/settings.cpp \
     src/theme.cpp \
     src/clipsaver.cpp \
+    src/music.cpp \
     src/thumbnailer.cpp \
     src/translator.cpp \
     src/videorenderer.cpp

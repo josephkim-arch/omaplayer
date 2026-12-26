@@ -24,6 +24,7 @@
 #include "portalfilepicker.h"
 #include "settings.h"
 #include "theme.h"
+#include "music.h"
 #include "thumbnailer.h"
 #include "timing.h"
 #include "translator.h"
@@ -135,9 +136,11 @@ int main(int argc, char *argv[]) {
     QObject::connect(&picker, &FilePicker::failed, &player, &Player::reportError);
 
     Thumbnailer thumbnailer(&player);
+    Music music(&player);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumbnail", thumbnailer.provider());
+    engine.addImageProvider("cover", music.provider());
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     QObject::connect(&translator, &Translator::changed, &actions, &Actions::changed);
     engine.rootContext()->setContextProperty("translator", &translator);
@@ -148,6 +151,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("settings", &settings);
     engine.rootContext()->setContextProperty("desktop", &desktop);
     engine.rootContext()->setContextProperty("thumbnailer", &thumbnailer);
+    engine.rootContext()->setContextProperty("music", &music);
     engine.load(QUrl("qrc:/Main.qml"));
 
     qCInfo(lcTiming, "qml loaded at %lld", QDateTime::currentMSecsSinceEpoch());
@@ -193,16 +197,17 @@ int main(int argc, char *argv[]) {
 
     player.openPaths(items);
 
-    // While a video plays, the window wears Omarchy's "noidle" tag, so the
+    // While a video plays (a song's cover isn't one), the window wears Omarchy's "noidle" tag, so the
     // screen stays on. (libmpv leaves keeping the screen awake to whoever
     // owns the window.)
     auto keepAwake = [&] {
         desktop.setAwake(settings.value("video/keepAwake").toBool() && !player.idle() && !player.paused()
-                         && player.videoSize().width() > 0);
+                         && player.videoSize().width() > 0 && !music.active());
     };
     QObject::connect(&player, &Player::pausedChanged, &app, keepAwake);
     QObject::connect(&player, &Player::idleChanged, &app, keepAwake);
     QObject::connect(&player, &Player::videoSizeChanged, &app, keepAwake);
+    QObject::connect(&music, &Music::changed, &app, keepAwake);
     QObject::connect(&settings, &Settings::changed, &app, keepAwake);
 
     // The first window listens for the files later launches hand over.

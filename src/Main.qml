@@ -451,6 +451,13 @@ ApplicationWindow {
             onHeightChanged: sync()
             Component.onCompleted: sync()
 
+            // Under the mouse area, so clicks and the wheel work as on a video.
+            Loader {
+                anchors.fill: parent
+                active: music.active
+                sourceComponent: MusicView {}
+            }
+
             Buffering {
                 anchors.centerIn: parent
             }
