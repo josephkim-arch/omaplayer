@@ -389,5 +389,13 @@
   "Clip": "クリップ",
   "press %1 to start it, %2 to end it": "開始位置で %1、終了位置で %2 を押してください",
   "set where A-B repeat starts and ends": "A-B リピートの開始点と終了点を設定してください",
-  "Not for streams": "ストリームには使えません"
+  "Not for streams": "ストリームには使えません",
+  "Change Sleep Timer": "スリープタイマーを変更",
+  "Sleep Timer": "スリープタイマー",
+  "Sleep timer": "スリープタイマー",
+  "End of this file": "このファイルの終わり",
+  "%1 minutes": "%1分",
+  "pausing in a minute": "1分後に一時停止します",
+  "sleep at the end": "終了時スリープ",
+  "sleep %1 min": "スリープ %1分"
 }

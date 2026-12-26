@@ -30,7 +30,7 @@ Item {
         };
         var order = [
             ["volumeNumber", 30 + 6 + gap], ["open", button], ["stop", button], ["volumeBar", 88 + gap],
-            ["total", total.implicitWidth], ["audioDelay", chip(2)], ["subDelay", chip(1)], ["speed", chip(0)],
+            ["total", total.implicitWidth], ["sleep", chip(3)], ["audioDelay", chip(2)], ["subDelay", chip(1)], ["speed", chip(0)],
             ["neighbours", 2 * button], ["playlist", button], ["mute", button]
         ];
         // The ones that stay, and some air between the two sides.
@@ -161,6 +161,7 @@ Item {
                 { name: "speed", shown: Math.abs(player.speed - 1) > 0.001, text: Number(player.speed).toLocaleString(Qt.locale(), 'f', 2) + "×", action: "speed-reset" },
                 { name: "subDelay", shown: Math.abs(player.subDelay) > 0.001, text: qsTr("sub %1 s").arg((player.subDelay > 0 ? "+" : "") + Number(player.subDelay).toLocaleString(Qt.locale(), 'f', 1)), action: "sub-sync-reset" },
                 { name: "audioDelay", shown: Math.abs(player.audioDelay) > 0.001, text: qsTr("audio %1 s").arg((player.audioDelay > 0 ? "+" : "") + Number(player.audioDelay).toLocaleString(Qt.locale(), 'f', 2)), action: "audio-sync-reset" },
+                { name: "sleep", shown: player.sleepTimer !== 0, text: player.sleepTimer < 0 ? qsTr("sleep at the end") : qsTr("sleep %1 min").arg(player.sleepLeft), action: "" },
             ]
             delegate: Rectangle {
                 required property var modelData
@@ -183,7 +184,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: actions.trigger(modelData.action)
+                    onClicked: modelData.name === "sleep" ? player.setSleepTimer(0) : actions.trigger(modelData.action)
                 }
             }
         }

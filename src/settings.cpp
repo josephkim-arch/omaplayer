@@ -218,7 +218,7 @@ void Settings::apply(const QString &key) {
         emit recentChanged();
     else if (key == "playback/atEnd")
         // Quitting at the end is the window's to do, on Player::finished.
-        m_player->set("keep-open", value.toString() == "hold");
+        m_player->setHoldAtEnd(value.toString() == "hold");
     else if (key == "playback/seekStep" || key == "playback/seekLongStep")
         m_actions->setSeekSteps(m_values.value("playback/seekStep").toInt(), m_values.value("playback/seekLongStep").toInt());
     else if (key == "playback/exactSeek")

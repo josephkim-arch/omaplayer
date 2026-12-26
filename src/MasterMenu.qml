@@ -12,7 +12,7 @@ SubMenu {
 
     // The actions that start a new run of related ones, set off by a line.
     readonly property var sections: ["playlist", "stop",
-                                     "speed-down", "loop-start",
+                                     "speed-down", "loop-start", "sleep-timer",
                                      "seek-start", "chapter-previous",
                                      "next-subtitle", "sub-line-previous", "sub-earlier", "sub-up",
                                      "screenshot", "aspect", "picture-reset",
@@ -128,6 +128,29 @@ SubMenu {
                         }
                         onObjectAdded: (index, object) => chapterMenu.insertItem(index, object)
                         onObjectRemoved: (index, object) => chapterMenu.removeItem(object)
+                    }
+                }
+                onObjectAdded: (index, object) => group.insertMenu(group.count, object)
+                onObjectRemoved: (index, object) => group.removeMenu(object)
+            }
+
+            Instantiator {
+                model: group.modelData.id === "playback" ? [1] : []
+                delegate: SubMenu {
+                    id: sleepMenu
+                    title: qsTr("Sleep Timer")
+
+                    Instantiator {
+                        model: [0, 15, 30, 45, 60, 90, 120, -1]
+                        delegate: MenuEntry {
+                            required property int modelData
+                            tickable: true
+                            ticked: player.sleepTimer === modelData
+                            text: modelData < 0 ? qsTr("End of this file") : modelData > 0 ? qsTr("%1 minutes").arg(modelData) : qsTr("Off")
+                            onTriggered: player.setSleepTimer(modelData)
+                        }
+                        onObjectAdded: (index, object) => sleepMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => sleepMenu.removeItem(object)
                     }
                 }
                 onObjectAdded: (index, object) => group.insertMenu(group.count, object)

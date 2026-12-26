@@ -389,5 +389,13 @@
   "Clip": "片段",
   "press %1 to start it, %2 to end it": "在起点按 %1，在终点按 %2",
   "set where A-B repeat starts and ends": "请先设置 A-B 循环的起点和终点",
-  "Not for streams": "不支持流媒体"
+  "Not for streams": "不支持流媒体",
+  "Change Sleep Timer": "更改睡眠定时",
+  "Sleep Timer": "睡眠定时",
+  "Sleep timer": "睡眠定时",
+  "End of this file": "此文件结束时",
+  "%1 minutes": "%1 分钟",
+  "pausing in a minute": "一分钟后暂停",
+  "sleep at the end": "结束时睡眠",
+  "sleep %1 min": "睡眠 %1 分钟"
 }

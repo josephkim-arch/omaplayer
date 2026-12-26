@@ -555,7 +555,7 @@ private slots:
         Player player(Player::Output::None);
         Actions actions(&player);
         const QHash<QString, QString> expected = {
-            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"save-clip", "Ctrl+S"}, {"go-to-time", "Ctrl+G"},
+            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"save-clip", "Ctrl+S"}, {"sleep-timer", "Ctrl+T"}, {"go-to-time", "Ctrl+G"},
             {"chapter-previous", "Ctrl+PgUp"}, {"chapter-next", "Ctrl+PgDown"},
             {"screenshot", "Ctrl+E"}, {"copy-frame", "Ctrl+C"},
             {"brightness-down", "W"}, {"brightness-up", "E"}, {"contrast-down", "R"}, {"contrast-up", "T"},
@@ -1005,6 +1005,85 @@ private slots:
             QVERIFY2(qAbs(check.duration() - 3) < 0.3, qPrintable(QString::number(check.duration())));
     }
 
+    void sleepTimerPauses()
+    {
+        QTemporaryDir dir;
+        Player player(Player::Output::None);
+        player.setSleepMinute(1500);
+        QSignalSpy osd(&player, &Player::osd);
+        const auto said = [&](const QString &kind) {
+            return std::any_of(osd.begin(), osd.end(), [&](const auto &row) { return row.first().toString() == kind; });
+        };
+        QVERIFY(loadPaused(player, makeClip(dir.filePath("clip.mkv"), 30)));
+        player.command({"set", "pause", "no"});
+        QTRY_VERIFY(!player.paused());
+        player.setSleepTimer(2);
+        QCOMPARE(player.sleepLeft(), 2);
+        QTRY_COMPARE(player.sleepLeft(), 1);
+        QVERIFY(said("sleep-soon"));
+        QVERIFY(!player.paused());
+        QTRY_VERIFY_WITH_TIMEOUT(player.paused(), 6000);
+        QCOMPARE(player.sleepTimer(), 0);
+        QVERIFY(said("sleep-done"));
+
+        // The key goes through the times and back to off.
+        QList<int> times;
+        for (int i = 0; i < 6; ++i) {
+            player.cycleSleepTimer();
+            times.append(player.sleepTimer());
+        }
+        QCOMPARE(times, (QList<int>{15, 30, 60, 90, -1, 0}));
+        // From one the key doesn't have, on to the next longer.
+        player.setSleepTimer(45);
+        player.cycleSleepTimer();
+        QCOMPARE(player.sleepTimer(), 60);
+        // Turned off, it never pauses.
+        player.setSleepTimer(1);
+        player.setSleepTimer(0);
+        player.command({"set", "pause", "no"});
+        QTest::qWait(2500);
+        QVERIFY(!player.paused());
+    }
+
+    void sleepTimerStopsAtTheEnd_data()
+    {
+        QTest::addColumn<bool>("hold");
+        QTest::newRow("holding the last frame") << true;
+        QTest::newRow("closing at the end") << false;
+    }
+
+    // Stops at the end of this file with more to come, and playing on goes
+    // to the next, whose end is an ordinary one again.
+    void sleepTimerStopsAtTheEnd()
+    {
+        QFETCH(bool, hold);
+        QTemporaryDir dir;
+        const QString first = makeClip(dir.filePath("1.mkv")), second = makeClip(dir.filePath("2.mkv"));
+        const QString third = makeClip(dir.filePath("3.mkv"));
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        player.setHoldAtEnd(hold);
+        player.openPaths({first, second, third});
+        QTRY_VERIFY(player.duration() > 0);
+        QTRY_COMPARE(player.playlistCount(), 3);
+        // A repeating file has no end.
+        player.command({"set", "loop-file", "inf"});
+        QTRY_COMPARE(player.repeatMode(), QString("file"));
+        player.setSleepTimer(-1);
+        QTRY_VERIFY_WITH_TIMEOUT(player.paused(), 10000);
+        QCOMPARE(player.sleepTimer(), 0);
+        QTest::qWait(700);
+        QCOMPARE(player.playlistPosition(), 0);
+        QVERIFY(player.paused());
+        QCOMPARE(player.path(), first);
+
+        player.togglePause();
+        QTRY_COMPARE(player.playlistPosition(), 1);
+        QTRY_VERIFY(!player.paused());
+        QTRY_COMPARE_WITH_TIMEOUT(player.playlistPosition(), 2, 10000);
+        QCOMPARE(player.get("keep-open").toString() == "always", false);
+    }
+
     // Closing the player right away still leaves a whole clip.
     void clipsOutliveThePlayer()
     {
@@ -1234,6 +1313,7 @@ private slots:
             if (spec.id == "sub-heard" || spec.id == "sub-seen") expected = {"sub-sync-none"};
             if (spec.id == "repeat") expected = {"repeat"};
             if (spec.id.startsWith("loop-")) expected = {"ab-loop"};
+            if (spec.id == "sleep-timer") expected = {"sleep-timer"};
             if (spec.id == "save-clip") expected = {"clip-none"};
             if (spec.id == "screenshot") expected = {"screenshot"};
             if (spec.id == "copy-frame") expected = {"screenshot-copy"};

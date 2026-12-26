@@ -50,6 +50,7 @@ enum Observed : quint64 {
     AudioDelay,
     LoopStart,
     LoopEnd,
+    AtEnd,
     Network,
     CacheTime,
     Starved,
@@ -216,6 +217,7 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     mpv_observe_property(m_mpv, AudioDelay, "audio-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, LoopStart, "ab-loop-a", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, LoopEnd, "ab-loop-b", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, AtEnd, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, Network, "demuxer-via-network", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, CacheTime, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, Starved, "paused-for-cache", MPV_FORMAT_FLAG);
@@ -227,6 +229,9 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     // OMAPLAYER_MPV_LOG=v (or debug, trace) shows mpv's own log, timestamped.
     const QByteArray logLevel = qgetenv("OMAPLAYER_MPV_LOG");
     mpv_request_log_messages(m_mpv, logLevel.isEmpty() ? "error" : logLevel.constData());
+
+    m_sleepTick.setInterval(1000);
+    connect(&m_sleepTick, &QTimer::timeout, this, &Player::updateSleep);
 
     // mpv calls this from its own threads; events are drained on ours.
     mpv_set_wakeup_callback(m_mpv, [](void *context) {
@@ -299,6 +304,8 @@ void Player::handleEvent(const mpv_event &event) {
         m_subtitleQueue.clear();
         m_announceSubtitle = false;
         m_heardAt = m_seenAt = -1;
+        m_sleptAtEnd = false;
+        applyKeepOpen();
         QString path = get("path").toString();
         // A file that fails at once is gone before it can be asked about, but
         // its place in the playlist still names it for the error.
@@ -472,6 +479,12 @@ void Player::handleProperty(quint64 id, const QVariant &value) {
     // A time once set; "no" otherwise.
     case LoopStart: update(m_loopStart, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
     case LoopEnd: update(m_loopEnd, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
+    case AtEnd:
+        if (value.toBool() && m_sleepTimer < 0) {
+            m_sleptAtEnd = true;
+            sleepNow();
+        }
+        break;
     case Network:
         m_network = value.toBool();
         updateBuffered();
@@ -841,6 +854,12 @@ void Player::togglePause() {
         }
         return;
     }
+    // Playing on from where the sleep timer stopped at the end of a file goes
+    // to the next one, as it would have.
+    if (m_sleptAtEnd) {
+        m_sleptAtEnd = false;
+        applyKeepOpen();
+    }
     command({"cycle", "pause"}, "pause");
 }
 
@@ -888,6 +907,80 @@ void Player::reportError(const QString &message) {
 
 void Player::clearError() {
     reportError({});
+}
+
+void Player::setHoldAtEnd(bool hold) {
+    m_holdAtEnd = hold;
+    applyKeepOpen();
+}
+
+// "always" stops at the end of every file, not just the last. It has to stay
+// that way until playback goes on: mpv moves to the next file the moment it's
+// taken back.
+void Player::applyKeepOpen() {
+    const char *mode = m_sleepTimer < 0 || m_sleptAtEnd ? "always" : m_holdAtEnd ? "yes" : "no";
+    if (m_keepOpen == mode)
+        return;
+    m_keepOpen = mode;
+    set("keep-open", QString(mode));
+}
+
+void Player::setSleepTimer(int minutes) {
+    m_sleepTimer = qMax(-1, minutes);
+    m_sleepLeft = qMax(0, minutes);
+    if (minutes > 0) {
+        m_sleepAt.setRemainingTime(qint64(minutes) * m_sleepMinute);
+        m_sleepTick.start();
+    } else {
+        m_sleepTick.stop();
+    }
+    // A file that repeats has no end to stop at.
+    if (minutes < 0) {
+        if (m_loopFile)
+            set("loop-file", "no");
+        if (m_loopStart >= 0 || m_loopEnd >= 0) {
+            set("ab-loop-a", "no");
+            set("ab-loop-b", "no");
+        }
+    }
+    applyKeepOpen();
+    emit sleepChanged();
+    emit osd("sleep-timer");
+}
+
+void Player::cycleSleepTimer() {
+    if (m_sleepTimer < 0)
+        return setSleepTimer(0);
+    for (int minutes : {15, 30, 60, 90})
+        if (m_sleepTimer < minutes)
+            return setSleepTimer(minutes);
+    setSleepTimer(-1);
+}
+
+void Player::updateSleep() {
+    const qint64 left = m_sleepAt.remainingTime();
+    if (left <= 0) {
+        sleepNow();
+        return;
+    }
+    const int minutes = int((left + m_sleepMinute - 1) / m_sleepMinute);
+    if (minutes == m_sleepLeft)
+        return;
+    m_sleepLeft = minutes;
+    emit sleepChanged();
+    // Time to ask for more, for anyone still watching.
+    if (minutes == 1 && !m_idle && !m_paused)
+        emit osd("sleep-soon");
+}
+
+void Player::sleepNow() {
+    m_sleepTick.stop();
+    m_sleepTimer = m_sleepLeft = 0;
+    emit sleepChanged();
+    if (m_idle || (m_paused && !m_sleptAtEnd))
+        return;
+    set("pause", true);
+    emit osd("sleep-done");
 }
 
 void Player::cycleRepeat() {

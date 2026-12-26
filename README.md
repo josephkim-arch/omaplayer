@@ -110,6 +110,7 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 | `Backspace` · `Ctrl+Backspace` · `Shift+Backspace` | To the start · middle · 30 s before the end |
 | `G` / `Ctrl+G` | Go to a time |
 | `[` `]` · `\` | A-B repeat: start, end · off |
+| `Ctrl+T` | Sleep timer: 15 to 90 minutes, or the end of the file |
 | `Ctrl+S` | Save the A-B range as a clip in your Videos folder, without re-encoding |
 | `PgUp` `PgDn` · `Ctrl+PgUp` `Ctrl+PgDn` | Previous / next file · chapter |
 | `D` `F` · `X` `C` `Z` | Frame back / forward · slower / faster / normal speed |

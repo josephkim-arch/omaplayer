@@ -298,6 +298,17 @@ ApplicationWindow {
         case "screenshot-failed":
             osd.show({ icon: "video", label: qsTr("Screenshot"), value: qsTr("Couldn't save it") });
             break;
+        case "sleep-timer":
+            osd.show({ label: qsTr("Sleep timer"), duration: 2500,
+                       value: player.sleepTimer < 0 ? qsTr("End of this file")
+                            : player.sleepTimer > 0 ? qsTr("%1 minutes").arg(player.sleepTimer) : qsTr("Off") });
+            break;
+        case "sleep-soon":
+            osd.show({ label: qsTr("Sleep timer"), value: qsTr("pausing in a minute"), duration: 4000 });
+            break;
+        case "sleep-done":
+            osd.show({ label: qsTr("Sleep timer"), value: qsTr("Paused"), duration: 4000 });
+            break;
         case "clip-saving":
             osd.show({ value: qsTr("Saving the clip…"), duration: 60000 });
             break;

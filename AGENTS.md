@@ -128,6 +128,10 @@ pkgbuild/                PKGBUILD, .desktop, icon
   source's container is kept, or mkv when that fails. A copy starts on a
   keyframe: MP4 and MOV hide the lead-in, others show it. MPEG streams have
   their keyframe looked up with ffprobe first, or the clip opens without video.
+- **Sleep timer.** `Player` counts down and pauses; the pause lets the screen go
+  off. "End of this file" is mpv's `keep-open=always`, put back only when
+  playback goes on (`applyKeepOpen`): taken back at the end, mpv moves to the
+  next file at once.
 - **Timeline previews.** `Thumbnailer` starts a second mpv the first time the
   pointer is on the timeline: software decoding, keyframes only, shrunk in the
   filter chain, on niced threads so playback comes first. Only the newest

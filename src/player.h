@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QObject>
 #include <QSize>
+#include <QTimer>
 #include <QVariant>
 
 class ClipSaver;
@@ -42,6 +44,10 @@ class Player : public QObject {
     Q_PROPERTY(QVariantList playlist READ playlist NOTIFY playlistChanged)
     Q_PROPERTY(bool repeat READ repeat NOTIFY repeatChanged)
     // "off", "file" (this one over and over), or "playlist".
+    // The sleep timer: minutes chosen, 0 when off, or -1 for the end of the
+    // file, and the minutes left, rounded up.
+    Q_PROPERTY(int sleepTimer READ sleepTimer NOTIFY sleepChanged)
+    Q_PROPERTY(int sleepLeft READ sleepLeft NOTIFY sleepChanged)
     Q_PROPERTY(QString repeatMode READ repeatMode NOTIFY repeatChanged)
     Q_PROPERTY(QSize videoSize READ videoSize NOTIFY videoSizeChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
@@ -82,6 +88,8 @@ public:
     int playlistCount() const { return m_playlistCount; }
     QVariantList playlist() const { return m_playlist; }
     bool repeat() const { return m_loopFile || m_loopPlaylist; }
+    int sleepTimer() const { return m_sleepTimer; }
+    int sleepLeft() const { return m_sleepLeft; }
     QString repeatMode() const { return m_loopFile ? "file" : m_loopPlaylist ? "playlist" : "off"; }
     QSize videoSize() const { return m_videoSize; }
     QVariantList tracks() const { return m_tracks; }
@@ -111,6 +119,11 @@ public:
     Q_INVOKABLE void togglePause();
     // Off, then this file over and over, then the whole playlist.
     Q_INVOKABLE void cycleRepeat();
+    // Pauses after this many minutes, or at the end of the file (-1). 0 turns
+    // it off.
+    Q_INVOKABLE void setSleepTimer(int minutes);
+    // Off, then longer and longer, then the end of the file.
+    Q_INVOKABLE void cycleSleepTimer();
     // A-B repeat: "a" and "b" mark the ends at the current moment, "clear"
     // ends the loop. Marking B first loops from the start.
     Q_INVOKABLE void setLoopPoint(const QString &which);
@@ -134,6 +147,10 @@ public:
     void reportError(const QString &message);
     // The window's render context exists; files asked for before it now load.
     void setVideoReady();
+    // Whether the last file holds its final frame instead of closing.
+    void setHoldAtEnd(bool hold);
+    // For tests: a minute of the sleep timer in milliseconds.
+    void setSleepMinute(int ms) { m_sleepMinute = ms; }
     // Opening a single local file queues the rest of its folder around it.
     void setFolderPlaylist(bool enabled) { m_folderPlaylist = enabled; }
 
@@ -176,6 +193,7 @@ signals:
     void bufferingChanged();
     void playlistChanged();
     void repeatChanged();
+    void sleepChanged();
     void videoSizeChanged();
     void tracksChanged();
     void chaptersChanged();
@@ -205,6 +223,9 @@ private:
     void loadSubtitles();
     void chooseSecondSubtitle();
     void addNextSubtitle();
+    void updateSleep();
+    void sleepNow();
+    void applyKeepOpen();
     QString momentName(double from, double to = -1);
     void screenshotInSoftware(const QString &path, const QString &kind);
     void finishScreenshot(const QString &kind, bool ok);
@@ -234,6 +255,15 @@ private:
     double m_volume = 100;
     bool m_muted = false;
     double m_speed = 1;
+    int m_sleepTimer = 0;
+    int m_sleepLeft = 0;
+    int m_sleepMinute = 60000;
+    QTimer m_sleepTick;
+    QDeadlineTimer m_sleepAt;
+    // The sleep timer stopped at the end of a file, and it's still there.
+    bool m_sleptAtEnd = false;
+    bool m_holdAtEnd = true;
+    QByteArray m_keepOpen = "yes";
     double m_subDelay = 0;
     // Where a line was last heard and seen, and the delay and track it was
     // seen with. Negative when there's no mark.
