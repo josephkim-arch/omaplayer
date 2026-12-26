@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import "Format.js" as Format
 
 // The timeline. Dragging scrubs on keyframes for speed and lands exactly on
@@ -138,21 +139,55 @@ Item {
         color: theme.accent
     }
 
+    // What's under the pointer: the picture there, once there is one, over the
+    // time and the chapter.
     Rectangle {
+        id: preview
+
+        readonly property bool pictured: thumbnailer.source !== "" && !mouse.pressed
+        readonly property real at: bar.duration * Math.max(0, Math.min(1, mouse.mouseX / bar.width))
+        // While dragging, the video itself shows where you are.
+        readonly property bool wanted: visible && !mouse.pressed && settings.values["video/thumbnails"] === true
+
+        function ask() {
+            if (wanted)
+                thumbnailer.request(at, Screen.devicePixelRatio);
+        }
+
+        // Once the pointer's place is known too: it arrives after the news that
+        // it's here, and the picture at 0:00 isn't wanted.
+        onAtChanged: Qt.callLater(ask)
+        onWantedChanged: wanted ? Qt.callLater(ask) : thumbnailer.clear()
+
         visible: bar.usable && mouse.containsMouse
-        width: hoverTime.implicitWidth + 14
-        height: hoverTime.implicitHeight + 8
+        width: Math.max(pictured ? picture.width + 8 : 0, hoverTime.width + 14)
+        height: (pictured ? picture.height + 4 : 0) + hoverTime.implicitHeight + 8
         x: Math.max(0, Math.min(bar.width - width, mouse.mouseX - width / 2))
         y: -height - 8
         radius: Math.min(4, theme.radius)
         color: theme.stage
         border.color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.15)
 
+        Image {
+            id: picture
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 4
+            visible: preview.pictured
+            width: thumbnailer.size.width
+            height: thumbnailer.size.height
+            source: thumbnailer.source
+            cache: false
+        }
+
         Label {
             id: hoverTime
-            anchors.centerIn: parent
-            readonly property real at: bar.duration * Math.max(0, Math.min(1, mouse.mouseX / bar.width))
-            text: Format.time(at) + (bar.chapterAt(at) !== "" ? "  ·  " + bar.chapterAt(at) : "")
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 4
+            // A long chapter title doesn't stretch the box past its picture.
+            width: Math.min(implicitWidth, Math.max(240, preview.pictured ? picture.width : 0) - 6, bar.width - 14)
+            elide: Text.ElideRight
+            text: Format.time(preview.at) + (bar.chapterAt(preview.at) !== "" ? "  ·  " + bar.chapterAt(preview.at) : "")
             color: theme.stageForeground
             font.family: "monospace"
             font.pixelSize: 12

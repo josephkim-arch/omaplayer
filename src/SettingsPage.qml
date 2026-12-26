@@ -248,6 +248,8 @@ Popup {
                         rows: [
                             { key: "interface/startFullscreen", type: "switch", label: qsTr("Start in fullscreen"),
                               description: qsTr("Opening a file fills the screen. Esc goes back to the window.") },
+                            { key: "video/thumbnails", type: "switch", label: qsTr("Timeline previews"),
+                              description: qsTr("Pointing at the timeline shows the picture there. Not for streams.") },
                             { key: "video/keepAwake", type: "switch", label: qsTr("Keep the screen awake"),
                               description: qsTr("The screen doesn't dim or turn off while a video plays.") },
                         ]

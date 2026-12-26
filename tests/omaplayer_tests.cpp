@@ -31,6 +31,7 @@
 #include "settings.h"
 #include "subtitles.h"
 #include "theme.h"
+#include "thumbnailer.h"
 #include "timing.h"
 #include "translator.h"
 
@@ -755,6 +756,69 @@ private slots:
         settings.clearRecent();
         QVERIFY(settings.recent().isEmpty());
         QCOMPARE(settings.lastFile(), QString());
+    }
+
+    void timelinePreviewsShowTheRightMoment()
+    {
+        QTemporaryDir dir;
+        // Ten seconds of red, then ten of blue, sideways in the second file.
+        const QString clip = dir.filePath("colours.mkv"), turned = dir.filePath("turned.mp4");
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=640x360:r=25:d=10",
+                                              "-f", "lavfi", "-i", "color=blue:s=640x360:r=25:d=10",
+                                              "-filter_complex", "[0][1]concat", "-c:v", "libx264", "-g", "25", clip}), 0);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-display_rotation", "90", "-i", clip, "-c", "copy", turned}), 0);
+        const QString sound = dir.filePath("sound.m4a");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=d=3", sound}), 0);
+
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        Thumbnailer thumbnailer(&player);
+        thumbnailer.request(5);
+        QVERIFY(thumbnailer.source().isEmpty());
+
+        auto shows = [&](bool red) {
+            const QColor colour = thumbnailer.image().pixelColor(20, 20);
+            return red ? colour.red() > 200 && colour.blue() < 50 : colour.blue() > 200 && colour.red() < 50;
+        };
+        QVERIFY(loadPaused(player, clip));
+        QTRY_VERIFY(player.duration() > 19 && thumbnailer.available());
+        thumbnailer.request(5, 2);
+        QTRY_VERIFY(!thumbnailer.source().isEmpty());
+        QVERIFY(shows(true));
+        QCOMPARE(thumbnailer.size(), QSizeF(240, 135));
+        QCOMPARE(thumbnailer.image().size(), QSize(480, 270));
+        // A sweep ends on where it stopped, whatever came before.
+        for (int i = 0; i < 15; ++i)
+            thumbnailer.request(5 + i * 0.7, 2);
+        QTRY_VERIFY(shows(false));
+        thumbnailer.request(5, 2);
+        QTRY_VERIFY(shows(true));
+        thumbnailer.clear();
+        QVERIFY(thumbnailer.source().isEmpty());
+
+        // A phone's sideways video stands up, inside the same box.
+        QVERIFY(loadPaused(player, turned));
+        QVERIFY(thumbnailer.source().isEmpty());
+        QTRY_VERIFY(player.duration() > 19 && thumbnailer.available());
+        thumbnailer.request(15);
+        QTRY_VERIFY(!thumbnailer.source().isEmpty());
+        QVERIFY(shows(false));
+        QCOMPARE(thumbnailer.image().height(), 136);
+        QVERIFY(thumbnailer.image().width() < 80);
+        // Turned from the menu, it lies down again.
+        player.set("video-rotate", 90);
+        QTRY_COMPARE(player.get("video-rotate").toInt(), 90);
+        thumbnailer.clear();
+        thumbnailer.request(15);
+        QTRY_COMPARE(thumbnailer.image().width(), 240);
+        QVERIFY(shows(false));
+
+        // Nothing to show for sound.
+        QVERIFY(loadPaused(player, sound));
+        QTRY_VERIFY(player.duration() > 2);
+        QVERIFY(!thumbnailer.available());
     }
 
     void screenshotsSaveAndCopy()

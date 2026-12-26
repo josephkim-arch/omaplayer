@@ -370,5 +370,7 @@
   "Buffering… %1%": "버퍼링 중… %1%",
   "Recent files": "최근 파일",
   "Clear": "지우기",
-  "The start screen lists what you played last.": "시작 화면에 최근 재생한 파일을 보여줍니다."
+  "The start screen lists what you played last.": "시작 화면에 최근 재생한 파일을 보여줍니다.",
+  "Timeline previews": "타임라인 미리보기",
+  "Pointing at the timeline shows the picture there. Not for streams.": "타임라인을 가리키면 그 위치의 장면을 보여줍니다. 스트리밍은 제외됩니다."
 }

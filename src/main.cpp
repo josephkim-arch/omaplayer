@@ -24,6 +24,7 @@
 #include "portalfilepicker.h"
 #include "settings.h"
 #include "theme.h"
+#include "thumbnailer.h"
 #include "timing.h"
 #include "translator.h"
 #include "videorenderer.h"
@@ -133,7 +134,10 @@ int main(int argc, char *argv[]) {
     });
     QObject::connect(&picker, &FilePicker::failed, &player, &Player::reportError);
 
+    Thumbnailer thumbnailer(&player);
+
     QQmlApplicationEngine engine;
+    engine.addImageProvider("thumbnail", thumbnailer.provider());
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     QObject::connect(&translator, &Translator::changed, &actions, &Actions::changed);
     engine.rootContext()->setContextProperty("translator", &translator);
@@ -143,6 +147,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("picker", &picker);
     engine.rootContext()->setContextProperty("settings", &settings);
     engine.rootContext()->setContextProperty("desktop", &desktop);
+    engine.rootContext()->setContextProperty("thumbnailer", &thumbnailer);
     engine.load(QUrl("qrc:/Main.qml"));
 
     qCInfo(lcTiming, "qml loaded at %lld", QDateTime::currentMSecsSinceEpoch());

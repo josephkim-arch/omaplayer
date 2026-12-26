@@ -45,6 +45,7 @@ src/textencoding.{h,cpp} subtitle bytes → text: BOM/UTF-8/UTF-16, then every l
 src/subtitles.{h,cpp}    finds subtitle files beside a video, decodes them to UTF-8 in the cache
 src/sami.{h,cpp}         SMI files: one SRT per language class (KRCC, ENCC, …)
 src/theme.{h,cpp}        Omarchy palette + Hyprland rounding, followed live
+src/thumbnailer.{h,cpp}  the timeline's previews: a second, low-priority mpv on a thread
 src/translator.{h,cpp}   Omarchy language, followed live; catalogs in src/i18n/
 src/portalfilepicker.*   open dialogs through xdg-desktop-portal
 src/mpris.{h,cpp}        MPRIS on the session bus: media keys, playerctl, the Omarchy bar
@@ -115,6 +116,11 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - **Screenshots.** Through libmpv, mpv can't read back a hardware-decoded
   frame, so with hwdec active `Player::screenshot` opens the same moment in a
   short-lived software-only mpv on a thread and takes the picture there.
+- **Timeline previews.** `Thumbnailer` starts a second mpv the first time the
+  pointer is on the timeline: software decoding, keyframes only, shrunk in the
+  filter chain, on niced threads so playback comes first. Only the newest
+  moment is asked for, pictures are cached by timeline slot, and the mpv goes
+  20 s after the last request. Local files only.
 - **Corner messages.** `Player::osd(kind)` names what changed; `Main.qml`'s
   `showOsd` words it. Every kind reads mpv's value at that moment with
   `player.get()`, so the message always matches what happened.

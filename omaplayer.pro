@@ -21,6 +21,7 @@ HEADERS += \
     src/textencoding.h \
     src/settings.h \
     src/theme.h \
+    src/thumbnailer.h \
     src/timing.h \
     src/translator.h \
     src/videorenderer.h
@@ -37,6 +38,7 @@ SOURCES += \
     src/textencoding.cpp \
     src/settings.cpp \
     src/theme.cpp \
+    src/thumbnailer.cpp \
     src/translator.cpp \
     src/videorenderer.cpp
 
