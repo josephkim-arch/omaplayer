@@ -971,6 +971,33 @@ private slots:
         QCOMPARE(osd.last().first().toString(), QString("chapter-none"));
     }
 
+    void chaptersAreListed()
+    {
+        QTemporaryDir dir;
+        const QString plain = makeClip(dir.filePath("plain.mkv"), 6), clip = dir.filePath("chapters.mkv");
+        write(dir.filePath("chapters.txt"), ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=2\ntitle=Opening\n"
+                                            "[CHAPTER]\nTIMEBASE=1/1\nSTART=2\nEND=4\n[CHAPTER]\nTIMEBASE=1/1\nSTART=4\nEND=6\ntitle=End\n");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-i", plain, "-i", dir.filePath("chapters.txt"),
+                                              "-map_metadata", "1", "-map", "0", "-c", "copy", clip}), 0);
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        QVERIFY(player.chapters().isEmpty());
+        QVERIFY(loadPaused(player, clip));
+        QTRY_COMPARE(player.chapters().size(), 3);
+        QCOMPARE(player.chapters().first().toMap().value("title").toString(), QString("Opening"));
+        QCOMPARE(player.chapters().at(1).toMap().value("title").toString(), QString());
+        QCOMPARE(player.chapters().last().toMap().value("time").toDouble(), 4.0);
+        QTRY_COMPARE(player.chapter(), 0);
+        player.command({"set", "chapter", 2}, "chapter");
+        QTRY_COMPARE(player.chapter(), 2);
+        QTRY_VERIFY(qAbs(player.position() - 4) < 0.3);
+
+        // The next file's chapters, or none, take their place.
+        QVERIFY(loadPaused(player, plain));
+        QTRY_VERIFY(player.chapters().isEmpty());
+        QTRY_COMPARE(player.chapter(), -1);
+    }
+
     void audioSyncMoves()
     {
         QTemporaryDir dir;

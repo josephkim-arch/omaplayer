@@ -44,6 +44,9 @@ class Player : public QObject {
     Q_PROPERTY(QString repeatMode READ repeatMode NOTIFY repeatChanged)
     Q_PROPERTY(QSize videoSize READ videoSize NOTIFY videoSizeChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
+    // [{ title, time }], and the index of the one playing, or -1.
+    Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)
+    Q_PROPERTY(int chapter READ chapter NOTIFY chapterChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
@@ -81,6 +84,8 @@ public:
     QString repeatMode() const { return m_loopFile ? "file" : m_loopPlaylist ? "playlist" : "off"; }
     QSize videoSize() const { return m_videoSize; }
     QVariantList tracks() const { return m_tracks; }
+    QVariantList chapters() const { return m_chapters; }
+    int chapter() const { return m_chapter; }
     QString error() const { return m_error; }
 
     // Paths, file URLs, or stream URLs. The first replaces what's playing and
@@ -165,6 +170,8 @@ signals:
     void repeatChanged();
     void videoSizeChanged();
     void tracksChanged();
+    void chaptersChanged();
+    void chapterChanged();
     void errorChanged();
     void fileLoaded();
     // A file that had been playing is gone, and where it stood; 0 once it
@@ -253,5 +260,7 @@ private:
     bool m_restoring = false;
     QSize m_videoSize;
     QVariantList m_tracks;
+    QVariantList m_chapters;
+    int m_chapter = -1;
     QString m_error;
 };

@@ -372,5 +372,7 @@
   "Clear": "消去",
   "The start screen lists what you played last.": "スタート画面に最近再生したファイルを表示します。",
   "Timeline previews": "タイムラインのプレビュー",
-  "Pointing at the timeline shows the picture there. Not for streams.": "タイムラインにポインターを置くと、その位置の映像を表示します。ストリーミングは対象外です。"
+  "Pointing at the timeline shows the picture there. Not for streams.": "タイムラインにポインターを置くと、その位置の映像を表示します。ストリーミングは対象外です。",
+  "Chapters": "チャプター",
+  "Chapter %1": "チャプター %1"
 }

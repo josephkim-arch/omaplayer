@@ -96,6 +96,44 @@ SubMenu {
                 onObjectRemoved: (index, object) => group.removeMenu(object)
             }
 
+            // After Previous and Next Chapter, all of them by name.
+            Instantiator {
+                model: group.modelData.id === "seek" ? [1] : []
+                delegate: SubMenu {
+                    id: chapterMenu
+                    title: qsTr("Chapters")
+                    enabled: player.chapters.length > 0
+
+                    // A long list opens on the chapter that's playing. From
+                    // the keyboard the first row is highlighted by now; that
+                    // moves there too.
+                    function showCurrent() {
+                        var at = Math.max(0, player.chapter);
+                        if (currentIndex === 0)
+                            currentIndex = at;
+                        contentItem.positionViewAtIndex(at, ListView.Center);
+                    }
+                    onAboutToShow: Qt.callLater(showCurrent)
+
+                    Instantiator {
+                        model: player.chapters
+                        delegate: MenuEntry {
+                            required property var modelData
+                            required property int index
+                            tickable: true
+                            ticked: index === player.chapter
+                            text: modelData.title || qsTr("Chapter %1").arg(index + 1)
+                            keyLabel: Format.time(modelData.time)
+                            onTriggered: player.command(["set", "chapter", index], "chapter")
+                        }
+                        onObjectAdded: (index, object) => chapterMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => chapterMenu.removeItem(object)
+                    }
+                }
+                onObjectAdded: (index, object) => group.insertMenu(group.count, object)
+                onObjectRemoved: (index, object) => group.removeMenu(object)
+            }
+
             Instantiator {
                 model: group.modelData.id === "video" ? [1] : []
                 delegate: SubMenu {

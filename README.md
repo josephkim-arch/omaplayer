@@ -130,7 +130,7 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 | `?` | Every shortcut |
 
 Mouse: click to pause, double-click for fullscreen, wheel for volume,
-right-click for the menu (pick a subtitle or audio track, an aspect ratio,
+right-click for the menu (pick a subtitle or audio track, a chapter, an aspect ratio,
 and every action above), click the clock to show time remaining, and drag a file in the
 playlist to reorder it.
 

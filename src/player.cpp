@@ -51,6 +51,8 @@ enum Observed : quint64 {
     Starved,
     Seeking,
     BufferingPercent,
+    Chapters,
+    Chapter,
 };
 
 QVariant fromNode(const mpv_node &node) {
@@ -215,6 +217,8 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     mpv_observe_property(m_mpv, Starved, "paused-for-cache", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, Seeking, "seeking", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, BufferingPercent, "cache-buffering-state", MPV_FORMAT_INT64);
+    mpv_observe_property(m_mpv, Chapters, "chapter-list", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, Chapter, "chapter", MPV_FORMAT_INT64);
 
     // OMAPLAYER_MPV_LOG=v (or debug, trace) shows mpv's own log, timestamped.
     const QByteArray logLevel = qgetenv("OMAPLAYER_MPV_LOG");
@@ -290,7 +294,15 @@ void Player::handleEvent(const mpv_event &event) {
         m_secondChosen = false;
         m_subtitleQueue.clear();
         m_announceSubtitle = false;
-        const QString path = get("path").toString();
+        QString path = get("path").toString();
+        // A file that fails at once is gone before it can be asked about, but
+        // its place in the playlist still names it for the error.
+        if (path.isEmpty()) {
+            const auto id = static_cast<mpv_event_start_file *>(event.data)->playlist_entry_id;
+            for (const auto &item : get("playlist").toList())
+                if (item.toMap().value("id").toLongLong() == id)
+                    path = item.toMap().value("filename").toString();
+        }
         if (!path.isEmpty() && path != m_path) {
             m_path = path;
             emit pathChanged();
@@ -438,6 +450,19 @@ void Player::handleProperty(quint64 id, const QVariant &value) {
     case Playlist: update(m_playlist, value.toList(), &Player::playlistChanged); break;
     case Repeat: update(m_loopPlaylist, looping(value), &Player::repeatChanged); break;
     case RepeatFile: update(m_loopFile, looping(value), &Player::repeatChanged); break;
+    case Chapters: {
+        QVariantList chapters = value.toList();
+        for (auto &item : chapters) {
+            QVariantMap chapter = item.toMap();
+            // What mpv calls a chapter without a name.
+            if (chapter.value("title") == "(unnamed)")
+                chapter.insert("title", QString());
+            item = chapter;
+        }
+        update(m_chapters, chapters, &Player::chaptersChanged);
+        break;
+    }
+    case Chapter: update(m_chapter, value.isValid() ? value.toInt() : -1, &Player::chapterChanged); break;
     case AudioDelay: update(m_audioDelay, value.toDouble(), &Player::audioDelayChanged); break;
     // A time once set; "no" otherwise.
     case LoopStart: update(m_loopStart, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;

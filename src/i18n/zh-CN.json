@@ -372,5 +372,7 @@
   "Clear": "清除",
   "The start screen lists what you played last.": "在起始画面列出最近播放的文件。",
   "Timeline previews": "时间轴预览",
-  "Pointing at the timeline shows the picture there. Not for streams.": "指向时间轴时显示该处的画面。不适用于流媒体。"
+  "Pointing at the timeline shows the picture there. Not for streams.": "指向时间轴时显示该处的画面。不适用于流媒体。",
+  "Chapters": "章节",
+  "Chapter %1": "第 %1 章"
 }

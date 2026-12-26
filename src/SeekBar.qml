@@ -17,8 +17,7 @@ Item {
     readonly property real shown: holding ? target : player.position
     readonly property real fraction: duration > 0 ? Math.max(0, Math.min(1, shown / duration)) : 0
     readonly property color ink: theme.stageForeground
-    // [{ title, time }], read when a file loads.
-    property var chapters: []
+    readonly property var chapters: player.chapters
 
     // The chapter at a moment, for the hover label.
     function chapterAt(seconds) {
@@ -36,12 +35,6 @@ Item {
     }
 
     implicitHeight: 22
-
-    Connections {
-        target: player
-        function onFileLoaded() { bar.chapters = player.get("chapter-list") || []; }
-        function onIdleChanged() { if (player.idle) bar.chapters = []; }
-    }
 
     Rectangle {
         id: track

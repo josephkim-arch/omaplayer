@@ -229,7 +229,7 @@ ApplicationWindow {
                        value: typeof a !== "number" && typeof b !== "number" ? qsTr("Off") : moment(a) + " – " + moment(b) });
             break;
         case "chapter":
-            var chapters = player.get("chapter-list") || [], at = player.get("chapter");
+            var chapters = player.chapters, at = player.get("chapter");
             var title = at >= 0 && at < chapters.length ? chapters[at].title : "";
             osd.show({ label: qsTr("Chapter"), value: (at + 1) + " / " + chapters.length + (title ? "  ·  " + title : "") });
             break;
