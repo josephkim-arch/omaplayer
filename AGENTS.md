@@ -147,6 +147,8 @@ pkgbuild/                PKGBUILD, .desktop, icon
   The highlight is a plain fill whose corners run parallel to the border's;
   a row whose submenu is in use fades, so only one row reads as current.
   `MasterMenu.sections` names the actions that get a dividing line above.
+- A narrow bar drops things in `ControlBar.stepAside`'s order; anything new on
+  the bar gets a place in it. Play, the clock, fullscreen, and the menu stay.
 - The timeline marks A-B repeat with brackets, like the keys that set it, and
   shows read-ahead only for streams.
 - The settings page copies OmaControl's layout: header strip with changed count
