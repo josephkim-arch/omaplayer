@@ -66,6 +66,7 @@ const QList<Actions::Spec> &Actions::specs() {
         {"loop-start", "playback", QT_TRANSLATE_NOOP("Actions", "A-B Repeat: Set Start"), {"["}, {}, K::Player, {}, {}, false},
         {"loop-end", "playback", QT_TRANSLATE_NOOP("Actions", "A-B Repeat: Set End"), {"]"}, {}, K::Player, {}, {}, false},
         {"loop-clear", "playback", QT_TRANSLATE_NOOP("Actions", "A-B Repeat: Off"), {"\\"}, {"L"}, K::Player, {}, {}, false},
+        {"save-clip", "playback", QT_TRANSLATE_NOOP("Actions", "A-B Repeat: Save as a Clip"), {"Ctrl+S"}, {}, K::Player, {}, {}, false},
 
         {"seek-back", "seek", QT_TRANSLATE_NOOP("Actions", "Back %1 Seconds"), {"Left"}, {"Left"}, K::Mpv, {"seek", "-step"}, "position"},
         {"seek-forward", "seek", QT_TRANSLATE_NOOP("Actions", "Forward %1 Seconds"), {"Right"}, {"Right"}, K::Mpv, {"seek", "step"}, "position"},
@@ -292,6 +293,8 @@ void Actions::trigger(const QString &id) {
                 m_player->cycleRepeat();
             else if (id == "loop-start" || id == "loop-end" || id == "loop-clear")
                 m_player->setLoopPoint(id == "loop-start" ? "a" : id == "loop-end" ? "b" : "clear");
+            else if (id == "save-clip")
+                m_player->saveClip();
             else if (id == "sub-heard" || id == "sub-seen")
                 m_player->markSubtitle(id == "sub-heard");
             else if (id == "screenshot" || id == "copy-frame")

@@ -11,6 +11,7 @@
 #include <QKeySequence>
 #include <QProcess>
 #include <QSettings>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -554,7 +555,7 @@ private slots:
         Player player(Player::Output::None);
         Actions actions(&player);
         const QHash<QString, QString> expected = {
-            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"go-to-time", "Ctrl+G"},
+            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"save-clip", "Ctrl+S"}, {"go-to-time", "Ctrl+G"},
             {"chapter-previous", "Ctrl+PgUp"}, {"chapter-next", "Ctrl+PgDown"},
             {"screenshot", "Ctrl+E"}, {"copy-frame", "Ctrl+C"},
             {"brightness-down", "W"}, {"brightness-up", "E"}, {"contrast-down", "R"}, {"contrast-up", "T"},
@@ -907,6 +908,121 @@ private slots:
         QVERIFY(!QFileInfo::exists(player.lastScreenshot()));
     }
 
+    void clipsAreSaved_data()
+    {
+        QTest::addColumn<QString>("extension");
+        QTest::addColumn<QString>("saved");
+        QTest::addColumn<bool>("exact");
+        QTest::newRow("mkv") << "mkv" << "mkv" << false;
+        QTest::newRow("mp4") << "mp4" << "mp4" << true;
+        QTest::newRow("ts") << "ts" << "ts" << false;
+        QTest::newRow("avi") << "avi" << "mkv" << false;
+        QTest::newRow("mpg") << "mpg" << "mkv" << false;
+        // An H.264 video isn't WebM, whatever its name says.
+        QTest::newRow("misnamed") << "webm" << "mkv" << false;
+    }
+
+    // The A-B range as a file: the right part, picture and sound from the
+    // beginning, and never over another clip.
+    void clipsAreSaved()
+    {
+        QFETCH(QString, extension);
+        QFETCH(QString, saved);
+        QFETCH(bool, exact);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("Holiday: 100% fun." + extension);
+        {
+            // Keyframes 4 s apart. A line before the clip, one across its
+            // start, and one inside it.
+            write(dir.filePath("lines"), "1\n00:00:02,000 --> 00:00:03,000\nBefore\n\n2\n00:00:09,000 --> 00:00:10,500\nAcross\n\n"
+                                         "3\n00:00:11,000 --> 00:00:12,000\nInside\n");
+            QProcess ffmpeg;
+            QStringList arguments{"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25", "-f", "lavfi", "-i", "sine"};
+            if (exact)
+                arguments << "-f" << "srt" << "-i" << dir.filePath("lines") << "-c:s" << "mov_text";
+            arguments << QStringList{"-t", "20", "-g", "100", "-c:v", extension == "mpg" ? "mpeg2video" : "libx264"};
+            if (extension == "webm")
+                arguments << "-f" << "matroska";
+            ffmpeg.start("ffmpeg", arguments << "file:" + path);
+            QVERIFY(ffmpeg.waitForFinished(30000) && ffmpeg.exitCode() == 0);
+        }
+        qputenv("OMARCHY_SCREENRECORD_DIR", dir.filePath("clips").toUtf8());
+        const auto cleanup = qScopeGuard([] { qunsetenv("OMARCHY_SCREENRECORD_DIR"); });
+        Player player(Player::Output::None);
+        QVERIFY(loadPaused(player, path));
+        QSignalSpy osd(&player, &Player::osd);
+        player.saveClip();
+        QCOMPARE(osd.last().first().toString(), QString("clip-none"));
+        player.command({"set", "ab-loop-a", "10"});
+        player.command({"set", "ab-loop-b", "13"});
+        QTRY_COMPARE(player.loopEnd(), 13.0);
+        const auto save = [&] {
+            osd.clear();
+            player.saveClip();
+            return QTest::qWaitFor([&] { return osd.last().first().toString() != "clip-saving"; }, 15000)
+                && osd.last().first().toString() == "clip-saved";
+        };
+        QVERIFY(save());
+        const QString clip = player.lastClip();
+        QCOMPARE(QFileInfo(clip).fileName(), "Holiday: 100% fun 00.00.10-00.00.13." + saved);
+        QVERIFY(save());
+        QCOMPARE(QFileInfo(player.lastClip()).fileName(), "Holiday: 100% fun 00.00.10-00.00.13 (2)." + saved);
+        // Nothing half-done stays behind.
+        QCOMPARE(QDir(dir.filePath("clips")).entryList(QDir::Files | QDir::Hidden).size(), 2);
+
+        // Both tracks begin together, at the keyframe before 10 s at the
+        // earliest, and run to 13 s.
+        QProcess probe;
+        probe.start("ffprobe", {"-v", "error", "-show_entries", "packet=codec_type,pts_time,duration_time", "-of", "csv=p=0", "file:" + clip});
+        QVERIFY(probe.waitForFinished(10000));
+        double first[2] = {1e9, 1e9}, last[2] = {-1e9, -1e9};
+        for (const auto &line : probe.readAllStandardOutput().split('\n')) {
+            const auto fields = line.split(',');
+            // Before zero is MP4's hidden lead-in.
+            if (fields.size() < 2 || fields.at(1).toDouble() < 0)
+                continue;
+            const int kind = fields.at(0) == "video" ? 0 : 1;
+            first[kind] = qMin(first[kind], fields.at(1).toDouble());
+            last[kind] = qMax(last[kind], fields.at(1).toDouble());
+        }
+        const QByteArray seen = QString("%1: video %2 to %3, audio %4 to %5").arg(extension).arg(first[0]).arg(last[0]).arg(first[1]).arg(last[1]).toUtf8();
+        QVERIFY2(qAbs(first[0] - first[1]) < 0.5, seen);
+        QVERIFY2(qAbs(last[0] - last[1]) < 0.5, seen);
+        QVERIFY2(last[0] - first[0] > 2.7 && last[0] - first[0] < 7.5, seen);
+        // Played back, an MP4 begins right at the start.
+        Player check(Player::Output::None);
+        QVERIFY(loadPaused(check, clip));
+        QTRY_VERIFY(check.duration() > 0);
+        if (exact) {
+            QProcess lines;
+            lines.start("ffmpeg", {"-v", "error", "-i", "file:" + clip, "-map", "0:s", "-f", "srt", "-"});
+            QVERIFY(lines.waitForFinished(10000));
+            const QByteArray text = lines.readAllStandardOutput();
+            QVERIFY2(!text.contains("Before") && text.contains("00:00:00,000 --> 00:00:00,500\nAcross")
+                     && text.contains("00:00:01,000 --> 00:00:02,000\nInside"), text);
+        }
+        if (exact)
+            QVERIFY2(qAbs(check.duration() - 3) < 0.3, qPrintable(QString::number(check.duration())));
+    }
+
+    // Closing the player right away still leaves a whole clip.
+    void clipsOutliveThePlayer()
+    {
+        QTemporaryDir dir;
+        const QString path = makeClip(dir.filePath("clip.mkv"), 20);
+        qputenv("OMARCHY_SCREENRECORD_DIR", dir.filePath("clips").toUtf8());
+        const auto cleanup = qScopeGuard([] { qunsetenv("OMARCHY_SCREENRECORD_DIR"); });
+        {
+            Player player(Player::Output::None);
+            QVERIFY(loadPaused(player, path));
+            player.command({"set", "ab-loop-a", "2"});
+            player.command({"set", "ab-loop-b", "18"});
+            QTRY_COMPARE(player.loopEnd(), 18.0);
+            player.saveClip();
+        }
+        QCOMPARE(QDir(dir.filePath("clips")).entryList(QDir::Files | QDir::Hidden), QStringList{"clip 00.00.02-00.00.18.mkv"});
+    }
+
     // Q, as in the Windows players: colour controls off, and back again.
     void pictureAdjustmentsToggle()
     {
@@ -1118,6 +1234,7 @@ private slots:
             if (spec.id == "sub-heard" || spec.id == "sub-seen") expected = {"sub-sync-none"};
             if (spec.id == "repeat") expected = {"repeat"};
             if (spec.id.startsWith("loop-")) expected = {"ab-loop"};
+            if (spec.id == "save-clip") expected = {"clip-none"};
             if (spec.id == "screenshot") expected = {"screenshot"};
             if (spec.id == "copy-frame") expected = {"screenshot-copy"};
             if (spec.id == "picture-reset") expected = {"picture-reset", "picture-back"};

@@ -45,6 +45,7 @@ src/textencoding.{h,cpp} subtitle bytes → text: BOM/UTF-8/UTF-16, then every l
 src/subtitles.{h,cpp}    finds subtitle files beside a video, decodes them to UTF-8 in the cache
 src/sami.{h,cpp}         SMI files: one SRT per language class (KRCC, ENCC, …)
 src/theme.{h,cpp}        Omarchy palette + Hyprland rounding, followed live
+src/clipsaver.{h,cpp}    the A-B range as a file, copied by ffmpeg
 src/thumbnailer.{h,cpp}  the timeline's previews: a second, low-priority mpv on a thread
 src/translator.{h,cpp}   Omarchy language, followed live; catalogs in src/i18n/
 src/portalfilepicker.*   open dialogs through xdg-desktop-portal
@@ -122,6 +123,11 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - **Screenshots.** Through libmpv, mpv can't read back a hardware-decoded
   frame, so with hwdec active `Player::screenshot` opens the same moment in a
   short-lived software-only mpv on a thread and takes the picture there.
+- **Clips.** `Player::saveClip` hands the A-B range to `ClipSaver`, which runs
+  ffmpeg with `-c copy` into a hidden file and renames it when it's whole. The
+  source's container is kept, or mkv when that fails. A copy starts on a
+  keyframe: MP4 and MOV hide the lead-in, others show it. MPEG streams have
+  their keyframe looked up with ffprobe first, or the clip opens without video.
 - **Timeline previews.** `Thumbnailer` starts a second mpv the first time the
   pointer is on the timeline: software decoding, keyframes only, shrunk in the
   filter chain, on niced threads so playback comes first. Only the newest

@@ -298,6 +298,25 @@ ApplicationWindow {
         case "screenshot-failed":
             osd.show({ icon: "video", label: qsTr("Screenshot"), value: qsTr("Couldn't save it") });
             break;
+        case "clip-saving":
+            osd.show({ value: qsTr("Saving the clip…"), duration: 60000 });
+            break;
+        case "clip-saved":
+            var clip = player.lastClip();
+            osd.show({ label: qsTr("Saved"), value: clip.substring(clip.lastIndexOf("/") + 1), duration: 2500 });
+            break;
+        case "clip-none":
+            var from = actions.shortcut("loop-start"), to = actions.shortcut("loop-end");
+            osd.show({ label: qsTr("Clip"), duration: 4000,
+                       value: from && to ? qsTr("press %1 to start it, %2 to end it").arg(from).arg(to)
+                                         : qsTr("set where A-B repeat starts and ends") });
+            break;
+        case "clip-stream":
+            osd.show({ label: qsTr("Clip"), value: qsTr("Not for streams") });
+            break;
+        case "clip-failed":
+            osd.show({ label: qsTr("Clip"), value: qsTr("Couldn't save it") });
+            break;
         case "aspect":
             var aspect = player.get("video-aspect-override");
             osd.show({ icon: "video", label: qsTr("Aspect ratio"),

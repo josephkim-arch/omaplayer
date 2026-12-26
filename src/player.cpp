@@ -1,5 +1,7 @@
 #include "player.h"
 
+#include "clipsaver.h"
+
 #include <cmath>
 
 #include <QClipboard>
@@ -964,6 +966,62 @@ void Player::setScreenshotOptions(const QString &folder, bool subtitles, const Q
     m_screenshotFormat = format;
 }
 
+// "Movie 01.02.03", named after the file and the moment, or
+// "Movie 01.02.03-01.02.10" for a range.
+QString Player::momentName(double from, double to) {
+    QString name = m_path.contains("://") ? m_title : QFileInfo(m_path).completeBaseName();
+    name.replace('/', '-');
+    const auto stamp = [](double time) {
+        const int seconds = int(time);
+        return QString("%1.%2.%3").arg(seconds / 3600, 2, 10, QChar('0'))
+            .arg(seconds / 60 % 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0'));
+    };
+    return name + " " + stamp(from) + (to >= 0 ? "-" + stamp(to) : QString());
+}
+
+void Player::saveClip() {
+    if (m_idle || !m_mpv)
+        return;
+    if (m_clipSaver && m_clipSaver->busy()) {
+        emit osd("clip-saving");
+        return;
+    }
+    const QVariant a = get("ab-loop-a"), b = get("ab-loop-b");
+    if (a.typeId() != QMetaType::Double || b.typeId() != QMetaType::Double) {
+        emit osd("clip-none");
+        return;
+    }
+    const QFileInfo source(m_path);
+    if (m_path.contains("://") || !source.isFile()) {
+        emit osd("clip-stream");
+        return;
+    }
+    QString folder = ClipSaver::folder();
+    if (folder.startsWith("~/"))
+        folder = QDir::home().filePath(folder.mid(2));
+    if (!QDir().mkpath(folder)) {
+        emit osd("clip-failed");
+        return;
+    }
+    if (!m_clipSaver) {
+        m_clipSaver = new ClipSaver(this);
+        connect(m_clipSaver, &ClipSaver::finished, this, [this](const QString &path) {
+            m_lastClip = path;
+            emit osd(path.isEmpty() ? "clip-failed" : "clip-saved");
+        });
+    }
+    ClipSaver::Clip clip;
+    clip.source = source.absoluteFilePath();
+    clip.start = qMin(a.toDouble(), b.toDouble());
+    clip.end = qMax(a.toDouble(), b.toDouble());
+    clip.target = QDir(folder).filePath(momentName(clip.start, clip.end));
+    clip.mpeg = get("file-format").toString().startsWith("mpeg");
+    clip.mpegStart = get("demuxer-start-time").toDouble();
+    // Said first: a short clip is done almost at once.
+    emit osd("clip-saving");
+    m_clipSaver->save(clip);
+}
+
 void Player::screenshot(bool toClipboard) {
     if (m_idle || !m_mpv)
         return;
@@ -980,13 +1038,7 @@ void Player::screenshot(bool toClipboard) {
             emit osd("screenshot-failed");
             return;
         }
-        // "Movie 01.02.03.png", named after the file and the moment.
-        QString name = m_path.contains("://") ? m_title : QFileInfo(m_path).completeBaseName();
-        name.replace('/', '-');
-        const int seconds = int(get("time-pos").toDouble());
-        const QString stamp = QString("%1.%2.%3").arg(seconds / 3600, 2, 10, QChar('0'))
-                                  .arg(seconds / 60 % 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0'));
-        const QString base = QDir(folder).filePath(name + " " + stamp);
+        const QString base = QDir(folder).filePath(momentName(get("time-pos").toDouble()));
         path = base + "." + m_screenshotFormat;
         for (int n = 2; QFileInfo::exists(path); ++n)
             path = QString("%1 (%2).%3").arg(base).arg(n).arg(m_screenshotFormat);

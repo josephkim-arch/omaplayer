@@ -383,5 +383,11 @@
   "press %1 when you hear the line": "そのセリフが聞こえたら %1 を押してください",
   "now mark when you see the line": "その字幕が見えたら指定してください",
   "now mark when you hear the line": "そのセリフが聞こえたら指定してください",
-  "No subtitles on": "字幕がオフです"
+  "No subtitles on": "字幕がオフです",
+  "A-B Repeat: Save as a Clip": "A-B リピート：クリップとして保存",
+  "Saving the clip…": "クリップを保存中…",
+  "Clip": "クリップ",
+  "press %1 to start it, %2 to end it": "開始位置で %1、終了位置で %2 を押してください",
+  "set where A-B repeat starts and ends": "A-B リピートの開始点と終了点を設定してください",
+  "Not for streams": "ストリームには使えません"
 }

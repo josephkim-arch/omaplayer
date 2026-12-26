@@ -5,6 +5,7 @@
 #include <QSize>
 #include <QVariant>
 
+class ClipSaver;
 struct mpv_handle;
 struct mpv_event;
 
@@ -145,6 +146,10 @@ public:
     // A second subtitle in these language codes shows at the top, for
     // watching in two languages at once. Empty turns it off.
     void setSecondLanguage(const QStringList &codes);
+    // Saves the A-B range of a local file as a clip, in ClipSaver::folder().
+    Q_INVOKABLE void saveClip();
+    Q_INVOKABLE QString lastClip() const { return m_lastClip; }
+
     // folder: where screenshots go; subtitles: whether they're in the picture;
     // format: png, jpg, or webp.
     void setScreenshotOptions(const QString &folder, bool subtitles, const QString &format);
@@ -200,6 +205,7 @@ private:
     void loadSubtitles();
     void chooseSecondSubtitle();
     void addNextSubtitle();
+    QString momentName(double from, double to = -1);
     void screenshotInSoftware(const QString &path, const QString &kind);
     void finishScreenshot(const QString &kind, bool ok);
     static QStringList normalize(const QVariantList &items);
@@ -256,6 +262,8 @@ private:
     bool m_screenshotSubtitles = true;
     QString m_screenshotFormat = "png";
     QString m_lastScreenshot;
+    ClipSaver *m_clipSaver = nullptr;
+    QString m_lastClip;
     QVariantMap m_savedPicture;
     QList<QList<QByteArray>> m_subtitleQueue;
     bool m_announceSubtitle = false;

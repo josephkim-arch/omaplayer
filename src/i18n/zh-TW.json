@@ -383,5 +383,11 @@
   "press %1 when you hear the line": "聽到這句台詞時按 %1",
   "now mark when you see the line": "看到這句字幕時再標記",
   "now mark when you hear the line": "聽到這句台詞時再標記",
-  "No subtitles on": "未開啟字幕"
+  "No subtitles on": "未開啟字幕",
+  "A-B Repeat: Save as a Clip": "A-B 重複播放：儲存為片段",
+  "Saving the clip…": "正在儲存片段…",
+  "Clip": "片段",
+  "press %1 to start it, %2 to end it": "在起點按 %1，在終點按 %2",
+  "set where A-B repeat starts and ends": "請先設定 A-B 重複播放的起點和終點",
+  "Not for streams": "不支援串流"
 }
