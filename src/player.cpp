@@ -43,6 +43,14 @@ enum Observed : quint64 {
     Playlist,
     Repeat,
     RepeatFile,
+    AudioDelay,
+    LoopStart,
+    LoopEnd,
+    Network,
+    CacheTime,
+    Starved,
+    Seeking,
+    BufferingPercent,
 };
 
 QVariant fromNode(const mpv_node &node) {
@@ -199,6 +207,14 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     mpv_observe_property(m_mpv, Playlist, "playlist", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, Repeat, "loop-playlist", MPV_FORMAT_STRING);
     mpv_observe_property(m_mpv, RepeatFile, "loop-file", MPV_FORMAT_STRING);
+    mpv_observe_property(m_mpv, AudioDelay, "audio-delay", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, LoopStart, "ab-loop-a", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, LoopEnd, "ab-loop-b", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, Network, "demuxer-via-network", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, CacheTime, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, Starved, "paused-for-cache", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, Seeking, "seeking", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, BufferingPercent, "cache-buffering-state", MPV_FORMAT_INT64);
 
     // OMAPLAYER_MPV_LOG=v (or debug, trace) shows mpv's own log, timestamped.
     const QByteArray logLevel = qgetenv("OMAPLAYER_MPV_LOG");
@@ -405,8 +421,33 @@ void Player::handleProperty(quint64 id, const QVariant &value) {
     case Playlist: update(m_playlist, value.toList(), &Player::playlistChanged); break;
     case Repeat: update(m_loopPlaylist, looping(value), &Player::repeatChanged); break;
     case RepeatFile: update(m_loopFile, looping(value), &Player::repeatChanged); break;
+    case AudioDelay: update(m_audioDelay, value.toDouble(), &Player::audioDelayChanged); break;
+    // A time once set; "no" otherwise.
+    case LoopStart: update(m_loopStart, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
+    case LoopEnd: update(m_loopEnd, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
+    case Network:
+        m_network = value.toBool();
+        updateBuffered();
+        break;
+    case CacheTime:
+        m_cacheTime = value.toDouble();
+        updateBuffered();
+        break;
+    case Starved: update(m_starved, value.toBool(), &Player::bufferingChanged); break;
+    case Seeking: update(m_seeking, value.toBool(), &Player::bufferingChanged); break;
+    case BufferingPercent: update(m_bufferingPercent, value.toInt(), &Player::bufferingChanged); break;
     default: break;
     }
+}
+
+// mpv reports the cache many times a second. Half a second is less than a
+// pixel of most timelines, so smaller steps aren't worth a redraw.
+void Player::updateBuffered() {
+    const double next = m_network ? m_cacheTime : 0;
+    if (next == m_buffered || (next > 0 && qAbs(next - m_buffered) < 0.5))
+        return;
+    m_buffered = next;
+    emit bufferedChanged();
 }
 
 // Re-reads what an action changed right away, so its message never shows the
@@ -420,6 +461,7 @@ void Player::refresh(const QString &kind) {
         {"mute", {Mute, "mute"}},
         {"speed", {Speed, "speed"}},
         {"sub-delay", {SubDelay, "sub-delay"}},
+        {"audio-delay", {AudioDelay, "audio-delay"}},
         {"audio", {Tracks, "track-list"}},
         {"subtitle", {Tracks, "track-list"}},
         {"playlist", {PlaylistPos, "playlist-pos"}},

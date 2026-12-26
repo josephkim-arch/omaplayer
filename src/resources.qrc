@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file alias="BarButton.qml">BarButton.qml</file>
+        <file alias="Buffering.qml">Buffering.qml</file>
         <file alias="ChoiceGroup.qml">ChoiceGroup.qml</file>
         <file alias="ControlBar.qml">ControlBar.qml</file>
         <file alias="IdleScreen.qml">IdleScreen.qml</file>

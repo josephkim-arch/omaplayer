@@ -29,6 +29,11 @@ Item {
         return title;
     }
 
+    // Where a moment sits along the track.
+    function xAt(seconds) {
+        return duration > 0 ? track.width * Math.max(0, Math.min(1, seconds / duration)) : 0;
+    }
+
     implicitHeight: 22
 
     Connections {
@@ -45,6 +50,26 @@ Item {
         height: bar.active ? 6 : 3
         radius: Math.min(height / 2, theme.radius)
         color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.18)
+
+        // How far a stream has been read ahead.
+        Rectangle {
+            visible: bar.usable && player.buffered > bar.shown
+            width: bar.usable ? parent.width * Math.min(1, player.buffered / bar.duration) : 0
+            height: parent.height
+            radius: parent.radius
+            color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.25)
+        }
+
+        // The stretch A-B repeat plays over and over.
+        Rectangle {
+            readonly property color tint: theme.accent
+            visible: bar.usable && player.loopStart >= 0 && player.loopEnd > player.loopStart
+            x: bar.xAt(player.loopStart)
+            width: bar.xAt(player.loopEnd) - x
+            height: parent.height + 10
+            anchors.verticalCenter: parent.verticalCenter
+            color: Qt.rgba(tint.r, tint.g, tint.b, 0.25)
+        }
 
         Rectangle {
             width: parent.width * bar.fraction
@@ -63,6 +88,42 @@ Item {
                 width: 2
                 height: track.height + 6
                 color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.75)
+            }
+        }
+
+        // Its ends, drawn as the brackets on the keys that set them.
+        Repeater {
+            model: 2
+            delegate: Item {
+                id: bracket
+
+                required property int index
+                readonly property bool opening: index === 0
+                readonly property real at: opening ? player.loopStart : player.loopEnd
+
+                visible: bar.usable && at >= 0 && at <= bar.duration
+                x: bar.xAt(at) - (opening ? 0 : width)
+                anchors.verticalCenter: parent.verticalCenter
+                width: 5
+                height: track.height + 12
+
+                Rectangle {
+                    x: bracket.opening ? 0 : parent.width - width
+                    width: 2
+                    height: parent.height
+                    color: theme.accent
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 2
+                    color: theme.accent
+                }
+                Rectangle {
+                    y: parent.height - height
+                    width: parent.width
+                    height: 2
+                    color: theme.accent
+                }
             }
         }
     }

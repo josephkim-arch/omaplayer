@@ -122,7 +122,8 @@ Item {
         Repeater {
             model: [
                 { shown: Math.abs(player.speed - 1) > 0.001, text: Number(player.speed).toLocaleString(Qt.locale(), 'f', 2) + "×", action: "speed-reset" },
-                { shown: Math.abs(player.subDelay) > 0.001, text: qsTr("sub %1 s").arg((player.subDelay > 0 ? "+" : "") + Number(player.subDelay).toLocaleString(Qt.locale(), 'f', 1)), action: "" },
+                { shown: Math.abs(player.subDelay) > 0.001, text: qsTr("sub %1 s").arg((player.subDelay > 0 ? "+" : "") + Number(player.subDelay).toLocaleString(Qt.locale(), 'f', 1)), action: "sub-sync-reset" },
+                { shown: Math.abs(player.audioDelay) > 0.001, text: qsTr("audio %1 s").arg((player.audioDelay > 0 ? "+" : "") + Number(player.audioDelay).toLocaleString(Qt.locale(), 'f', 2)), action: "audio-sync-reset" },
             ]
             delegate: Rectangle {
                 required property var modelData
@@ -144,7 +145,6 @@ Item {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    enabled: modelData.action !== ""
                     cursorShape: Qt.PointingHandCursor
                     onClicked: actions.trigger(modelData.action)
                 }

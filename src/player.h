@@ -26,6 +26,16 @@ class Player : public QObject {
     Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
     Q_PROPERTY(double speed READ speed NOTIFY speedChanged)
     Q_PROPERTY(double subDelay READ subDelay NOTIFY subDelayChanged)
+    Q_PROPERTY(double audioDelay READ audioDelay NOTIFY audioDelayChanged)
+    // The A-B repeat's ends in seconds, -1 where one isn't set.
+    Q_PROPERTY(double loopStart READ loopStart NOTIFY loopChanged)
+    Q_PROPERTY(double loopEnd READ loopEnd NOTIFY loopChanged)
+    // How far a stream has been read ahead, in seconds; 0 for local files.
+    Q_PROPERTY(double buffered READ buffered NOTIFY bufferedChanged)
+    // Playback is held up waiting for data (or a seek), and how full the
+    // buffer is while it is, or -1 when that isn't known.
+    Q_PROPERTY(bool buffering READ buffering NOTIFY bufferingChanged)
+    Q_PROPERTY(int bufferingPercent READ bufferingPercent NOTIFY bufferingChanged)
     Q_PROPERTY(int playlistPosition READ playlistPosition NOTIFY playlistChanged)
     Q_PROPERTY(int playlistCount READ playlistCount NOTIFY playlistChanged)
     Q_PROPERTY(QVariantList playlist READ playlist NOTIFY playlistChanged)
@@ -58,6 +68,12 @@ public:
     bool muted() const { return m_muted; }
     double speed() const { return m_speed; }
     double subDelay() const { return m_subDelay; }
+    double audioDelay() const { return m_audioDelay; }
+    double loopStart() const { return m_loopStart; }
+    double loopEnd() const { return m_loopEnd; }
+    double buffered() const { return m_buffered; }
+    bool buffering() const { return m_starved || m_seeking; }
+    int bufferingPercent() const { return m_starved ? m_bufferingPercent : -1; }
     int playlistPosition() const { return m_playlistPosition; }
     int playlistCount() const { return m_playlistCount; }
     QVariantList playlist() const { return m_playlist; }
@@ -139,6 +155,10 @@ signals:
     void mutedChanged();
     void speedChanged();
     void subDelayChanged();
+    void audioDelayChanged();
+    void loopChanged();
+    void bufferedChanged();
+    void bufferingChanged();
     void playlistChanged();
     void repeatChanged();
     void videoSizeChanged();
@@ -156,6 +176,7 @@ private:
     void handleEvent(const mpv_event &event);
     void handleProperty(quint64 id, const QVariant &value);
     void refresh(const QString &kind);
+    void updateBuffered();
     void rememberPosition();
     void sendCommand(const QList<QByteArray> &args, quint64 userdata = 0);
     void load(const QStringList &paths);
@@ -193,6 +214,15 @@ private:
     bool m_muted = false;
     double m_speed = 1;
     double m_subDelay = 0;
+    double m_audioDelay = 0;
+    double m_loopStart = -1;
+    double m_loopEnd = -1;
+    bool m_network = false;
+    double m_cacheTime = 0;
+    double m_buffered = 0;
+    bool m_starved = false;
+    bool m_seeking = false;
+    int m_bufferingPercent = 0;
     int m_playlistPosition = -1;
     int m_playlistCount = 0;
     QVariantList m_playlist;

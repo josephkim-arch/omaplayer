@@ -364,5 +364,8 @@
   "Subtitle": "字幕",
   "Copied": "已複製",
   "None on screen": "畫面上沒有字幕",
-  "Opening…": "正在開啟…"
+  "Opening…": "正在開啟…",
+  "audio %1 s": "音訊 %1 秒",
+  "Buffering…": "正在緩衝…",
+  "Buffering… %1%": "正在緩衝… %1%"
 }

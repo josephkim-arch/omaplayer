@@ -52,7 +52,7 @@ src/desktop.{h,cpp}      the window on Hyprland: picture in picture, the noidle 
 src/Main.qml             the window: layout, shortcuts, mouse, OSD wording
 src/*.qml                one component per file (ControlBar, SeekBar, Osd, IdleScreen,
                          PlaylistPanel, PlaybackInfo, MasterMenu, ShortcutSheet, SettingsPage,
-                         GoToTime, Card…)
+                         GoToTime, Buffering, Card…)
 src/resources.qrc        every QML file, icon, and catalog, compiled in
 tests/                   Qt Test suite, offscreen
 pkgbuild/                PKGBUILD, .desktop, icon
@@ -130,6 +130,12 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - Boxes (menus, tooltips, dialogs, the shortcut sheet, the error banner) are
   `Card`s, drawn like Omarchy's own popups: a 2px accent border, a near-solid
   surface, Hyprland's rounding, bold text, no small caps.
+- The right-click menu's boxes are all `SubMenu`s and its rows `MenuEntry`s.
+  The highlight is a plain fill whose corners run parallel to the border's;
+  a row whose submenu is in use fades, so only one row reads as current.
+  `MasterMenu.sections` names the actions that get a dividing line above.
+- The timeline marks A-B repeat with brackets, like the keys that set it, and
+  shows read-ahead only for streams.
 - The settings page copies OmaControl's layout: header strip with changed count
   and Undo all, a sidebar with search and section headers, framed cards, and a
   keycap footer. Colours are alphas over `theme.foreground` (0.04 sidebar,

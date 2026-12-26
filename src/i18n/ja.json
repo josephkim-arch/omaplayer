@@ -364,5 +364,8 @@
   "Subtitle": "字幕",
   "Copied": "コピー済み",
   "None on screen": "表示中の字幕なし",
-  "Opening…": "読み込み中…"
+  "Opening…": "読み込み中…",
+  "audio %1 s": "音声 %1秒",
+  "Buffering…": "バッファリング中…",
+  "Buffering… %1%": "バッファリング中… %1%"
 }

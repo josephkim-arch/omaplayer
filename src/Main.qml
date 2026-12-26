@@ -416,6 +416,10 @@ ApplicationWindow {
                 active: player.idle && !player.opening
                 sourceComponent: IdleScreen {}
             }
+
+            Buffering {
+                anchors.centerIn: parent
+            }
         }
 
         MouseArea {

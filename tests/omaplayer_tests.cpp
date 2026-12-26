@@ -671,6 +671,9 @@ private slots:
         player.setLoopPoint("b");
         QTRY_VERIFY(qAbs(player.get("ab-loop-b").toDouble() - 4) < 0.2);
         QCOMPARE(player.get("ab-loop-a").toDouble(), 0.0);
+        // The timeline's marks follow.
+        QTRY_COMPARE(player.loopStart(), 0.0);
+        QTRY_VERIFY(qAbs(player.loopEnd() - 4) < 0.2);
 
         player.seekTo(2, true);
         QTRY_VERIFY(qAbs(player.position() - 2) < 0.2);
@@ -684,9 +687,13 @@ private slots:
         player.setLoopPoint("a");
         QTRY_VERIFY(qAbs(player.get("ab-loop-a").toDouble() - 8) < 0.2);
         QCOMPARE(player.get("ab-loop-b").toString(), QString("no"));
+        QTRY_COMPARE(player.loopEnd(), -1.0);
 
         player.setLoopPoint("clear");
         QTRY_COMPARE(player.get("ab-loop-a").toString(), QString("no"));
+        QTRY_COMPARE(player.loopStart(), -1.0);
+        // A local file is never drawn as buffered.
+        QCOMPARE(player.buffered(), 0.0);
     }
 
     void screenshotsSaveAndCopy()
@@ -796,6 +803,7 @@ private slots:
         actions.trigger("audio-later");
         actions.trigger("audio-later");
         QTRY_VERIFY(qAbs(player.get("audio-delay").toDouble() - 0.1) < 0.001);
+        QTRY_VERIFY(qAbs(player.audioDelay() - 0.1) < 0.001);
         actions.trigger("audio-sync-reset");
         QTRY_COMPARE(player.get("audio-delay").toDouble(), 0.0);
         actions.trigger("sub-up");
