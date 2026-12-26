@@ -113,6 +113,9 @@
   "License": "라이선스",
   "Settings file": "설정 파일",
   "Resume positions": "이어 보기 위치",
+  "Credits": "기여자",
+  "Contributors to OmaPlayer.": "OmaPlayer에 기여한 분들입니다.",
+  "Timeline previews, recent files, clips, sleep timer, music view, and more.": "타임라인 미리보기, 최근 파일, 클립 저장, 취침 타이머, 음악 보기 등.",
   "Taken from %1": "“%1”에서 가져옴",
   "%n settings changed": {
     "other": "%n개 설정 변경됨"

@@ -151,6 +151,10 @@ bin/install    # install from this checkout
 
 C++ and Qt Quick around libmpv. See [`AGENTS.md`](AGENTS.md) for how it fits together.
 
+## Credits
+
+- **[@somnten](https://github.com/somnten)** — timeline previews (with HDR tone mapping), recent files, playlist drag-to-reorder and search, chapter list, subtitle sync by ear, A-B clip saving, sleep timer, music view, and UI polish.
+
 ## License
 
 GPL-3.0. Parts adapted from Omacut and Monologue are MIT; see [`NOTICE`](NOTICE).

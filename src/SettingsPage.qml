@@ -336,6 +336,15 @@ Popup {
                         ]
                     },
                     {
+                        title: qsTr("Credits"), note: qsTr("Contributors to OmaPlayer."),
+                        rows: [
+                            { type: "fact", label: "somnten",
+                              description: qsTr("Timeline previews, recent files, clips, sleep timer, music view, and more."),
+                              value: "github.com/somnten",
+                              url: "https://github.com/somnten" },
+                        ]
+                    },
+                    {
                         title: qsTr("Start over"), note: "",
                         rows: [
                             { key: "action:reset-all", type: "action", command: "resetAll", button: qsTr("Reset"),

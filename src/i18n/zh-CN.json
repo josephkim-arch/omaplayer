@@ -113,6 +113,9 @@
   "License": "许可证",
   "Settings file": "设置文件",
   "Resume positions": "续播位置",
+  "Credits": "致谢",
+  "Contributors to OmaPlayer.": "为 OmaPlayer 做出贡献的开发者。",
+  "Timeline previews, recent files, clips, sleep timer, music view, and more.": "时间轴预览、最近的文件、片段保存、睡眠定时、音乐视图等。",
   "Taken from %1": "已从“%1”移来",
   "%n settings changed": {
     "other": "已更改 %n 项设置"
