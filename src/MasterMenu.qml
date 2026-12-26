@@ -7,13 +7,16 @@ import "Format.js" as Format
 // Built from the action table, so it never falls behind the keymap. The
 // app's own entries (Settings, Keyboard Shortcuts) sit at the top level,
 // under a divider, instead of in a submenu.
-Menu {
+SubMenu {
     id: master
 
-    topPadding: 6
-    bottomPadding: 6
-    delegate: MenuEntry {}
-
+    // The actions that start a new run of related ones, set off by a line.
+    readonly property var sections: ["playlist", "stop",
+                                     "speed-down", "loop-start", "sleep-timer",
+                                     "seek-start", "chapter-previous",
+                                     "next-subtitle", "sub-line-previous", "sub-earlier", "sub-up",
+                                     "screenshot", "aspect", "picture-reset",
+                                     "volume-up", "next-audio", "normalize"]
     // The aspect chosen from the menu ("no" is the file's own).
     property string aspect: "no"
     function tracks(type) {
@@ -28,18 +31,9 @@ Menu {
         return id === false || id === undefined ? "no" : id;
     }
 
-
-    background: Rectangle {
-        implicitWidth: 240
-        color: theme.background
-        radius: theme.radius
-        border.width: 2
-        border.color: theme.accent
-    }
-
     Instantiator {
         model: actions.groups.filter(function (group) { return group.id !== "help"; })
-        delegate: Menu {
+        delegate: SubMenu {
             id: group
 
             required property var modelData
@@ -48,16 +42,6 @@ Menu {
             // Track lists go first, as in the Windows players; the
             // group's actions follow them.
             readonly property int listsOnTop: modelData.id === "subtitles" ? 2 : modelData.id === "audio" || modelData.id === "video" ? 1 : 0
-            topPadding: 6
-            bottomPadding: 6
-            delegate: MenuEntry {}
-            background: Rectangle {
-                implicitWidth: 340
-                color: theme.background
-                radius: theme.radius
-                border.width: 2
-                border.color: theme.accent
-            }
 
             Instantiator {
                 model: actions.list.filter(function (entry) { return entry.group === group.modelData.id; })
@@ -65,6 +49,7 @@ Menu {
                     required property var modelData
                     text: modelData.text
                     actionId: modelData.id
+                    startsSection: master.sections.indexOf(modelData.id) >= 0
                     keyLabel: modelData.keyLabels.length > 0 ? modelData.keyLabels[0] : ""
                 }
                 onObjectAdded: (index, object) => group.insertItem(group.listsOnTop + index, object)
@@ -99,11 +84,8 @@ Menu {
                         onObjectAdded: (index, object) => trackMenu.insertItem(index, object)
                         onObjectRemoved: (index, object) => trackMenu.removeItem(object)
                     }
-                    MenuSeparator {
-                        visible: trackMenu.modelData.type === "sub"
-                        height: visible ? implicitHeight : 0
-                    }
                     MenuEntry {
+                        startsSection: true
                         visible: trackMenu.modelData.property === "sid"
                         height: visible ? implicitHeight : 0
                         text: qsTr("Open Subtitle File…")
@@ -111,6 +93,67 @@ Menu {
                     }
                 }
                 onObjectAdded: (index, object) => group.insertMenu(index, object)
+                onObjectRemoved: (index, object) => group.removeMenu(object)
+            }
+
+            // After Previous and Next Chapter, all of them by name.
+            Instantiator {
+                model: group.modelData.id === "seek" ? [1] : []
+                delegate: SubMenu {
+                    id: chapterMenu
+                    title: qsTr("Chapters")
+                    enabled: player.chapters.length > 0
+
+                    // A long list opens on the chapter that's playing. From
+                    // the keyboard the first row is highlighted by now; that
+                    // moves there too.
+                    function showCurrent() {
+                        var at = Math.max(0, player.chapter);
+                        if (currentIndex === 0)
+                            currentIndex = at;
+                        contentItem.positionViewAtIndex(at, ListView.Center);
+                    }
+                    onAboutToShow: Qt.callLater(showCurrent)
+
+                    Instantiator {
+                        model: player.chapters
+                        delegate: MenuEntry {
+                            required property var modelData
+                            required property int index
+                            tickable: true
+                            ticked: index === player.chapter
+                            text: modelData.title || qsTr("Chapter %1").arg(index + 1)
+                            keyLabel: Format.time(modelData.time)
+                            onTriggered: player.command(["set", "chapter", index], "chapter")
+                        }
+                        onObjectAdded: (index, object) => chapterMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => chapterMenu.removeItem(object)
+                    }
+                }
+                onObjectAdded: (index, object) => group.insertMenu(group.count, object)
+                onObjectRemoved: (index, object) => group.removeMenu(object)
+            }
+
+            Instantiator {
+                model: group.modelData.id === "playback" ? [1] : []
+                delegate: SubMenu {
+                    id: sleepMenu
+                    title: qsTr("Sleep Timer")
+
+                    Instantiator {
+                        model: [0, 15, 30, 45, 60, 90, 120, -1]
+                        delegate: MenuEntry {
+                            required property int modelData
+                            tickable: true
+                            ticked: player.sleepTimer === modelData
+                            text: modelData < 0 ? qsTr("End of this file") : modelData > 0 ? qsTr("%1 minutes").arg(modelData) : qsTr("Off")
+                            onTriggered: player.setSleepTimer(modelData)
+                        }
+                        onObjectAdded: (index, object) => sleepMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => sleepMenu.removeItem(object)
+                    }
+                }
+                onObjectAdded: (index, object) => group.insertMenu(group.count, object)
                 onObjectRemoved: (index, object) => group.removeMenu(object)
             }
 
@@ -145,21 +188,14 @@ Menu {
         onObjectRemoved: (index, object) => master.removeMenu(object)
     }
 
-    MenuSeparator {
-        leftPadding: 10
-        rightPadding: 10
-        contentItem: Rectangle {
-            implicitHeight: 1
-            color: theme.selection
-        }
-    }
-
     Instantiator {
         model: actions.list.filter(function (entry) { return entry.group === "help" && entry.id !== "menu"; })
         delegate: MenuEntry {
             required property var modelData
+            required property int index
             text: modelData.text
             actionId: modelData.id
+            startsSection: index === 0
             keyLabel: modelData.keyLabels.length > 0 ? modelData.keyLabels[0] : ""
         }
         onObjectAdded: (index, object) => master.addItem(object)

@@ -17,6 +17,33 @@ Item {
     readonly property bool hovered: hover.hovered
     readonly property color ink: theme.stageForeground
 
+    // What steps aside when the bar gets narrow, in this order. Play, the
+    // clock, fullscreen, and the menu always stay, and the menu has the rest.
+    // Widths are the ones things want, shown or not, so hiding one never
+    // changes the answer.
+    readonly property var stepAside: {
+        var gap = controls.spacing;
+        var button = playButton.implicitWidth + gap;
+        var chip = function (index) {
+            var item = chips.count > index ? chips.itemAt(index) : null;
+            return item && item.modelData.shown ? item.implicitWidth + 8 + gap : 0;
+        };
+        var order = [
+            ["volumeNumber", 30 + 6 + gap], ["open", button], ["stop", button], ["volumeBar", 88 + gap],
+            ["total", total.implicitWidth], ["sleep", chip(3)], ["audioDelay", chip(2)], ["subDelay", chip(1)], ["speed", chip(0)],
+            ["neighbours", 2 * button], ["playlist", button], ["mute", button]
+        ];
+        // The ones that stay, and some air between the two sides.
+        var wanted = 3 * button + 12 + elapsed.implicitWidth + gap + 12;
+        order.forEach(function (part) { wanted += part[1]; });
+        var hidden = {};
+        for (var i = 0; i < order.length && wanted > controls.width; ++i) {
+            hidden[order[i][0]] = true;
+            wanted -= order[i][1];
+        }
+        return hidden;
+    }
+
     signal menuRequested(Item source)
 
     implicitHeight: 64
@@ -61,6 +88,7 @@ Item {
     }
 
     RowLayout {
+        id: controls
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -71,22 +99,27 @@ Item {
         spacing: 2
 
         BarButton {
+            id: playButton
             iconName: player.paused || player.idle ? "play" : "pause"
             actionId: "play-pause"
         }
         BarButton {
+            visible: !bar.stepAside.stop
             iconName: "stop"
             actionId: "stop"
         }
         BarButton {
+            visible: !bar.stepAside.neighbours
             iconName: "previous"
             actionId: "previous-file"
         }
         BarButton {
+            visible: !bar.stepAside.neighbours
             iconName: "next"
             actionId: "next-file"
         }
         BarButton {
+            visible: !bar.stepAside.open
             iconName: "open"
             actionId: "open-file"
         }
@@ -97,6 +130,7 @@ Item {
             spacing: 0
 
             Label {
+                id: elapsed
                 text: bar.showRemaining && player.duration > 0
                       ? "-" + Format.time(player.duration - player.position)
                       : Format.time(player.position)
@@ -111,6 +145,8 @@ Item {
                 }
             }
             Label {
+                id: total
+                visible: !bar.stepAside.total
                 text: " / " + Format.time(player.duration)
                 color: theme.stageMuted
                 font.pixelSize: 13
@@ -120,13 +156,16 @@ Item {
 
         // Only what's off its default shows here, and a click puts it back.
         Repeater {
+            id: chips
             model: [
-                { shown: Math.abs(player.speed - 1) > 0.001, text: Number(player.speed).toLocaleString(Qt.locale(), 'f', 2) + "×", action: "speed-reset" },
-                { shown: Math.abs(player.subDelay) > 0.001, text: qsTr("sub %1 s").arg((player.subDelay > 0 ? "+" : "") + Number(player.subDelay).toLocaleString(Qt.locale(), 'f', 1)), action: "" },
+                { name: "speed", shown: Math.abs(player.speed - 1) > 0.001, text: Number(player.speed).toLocaleString(Qt.locale(), 'f', 2) + "×", action: "speed-reset" },
+                { name: "subDelay", shown: Math.abs(player.subDelay) > 0.001, text: qsTr("sub %1 s").arg((player.subDelay > 0 ? "+" : "") + Number(player.subDelay).toLocaleString(Qt.locale(), 'f', 1)), action: "sub-sync-reset" },
+                { name: "audioDelay", shown: Math.abs(player.audioDelay) > 0.001, text: qsTr("audio %1 s").arg((player.audioDelay > 0 ? "+" : "") + Number(player.audioDelay).toLocaleString(Qt.locale(), 'f', 2)), action: "audio-sync-reset" },
+                { name: "sleep", shown: player.sleepTimer !== 0, text: player.sleepTimer < 0 ? qsTr("sleep at the end") : qsTr("sleep %1 min").arg(player.sleepLeft), action: "" },
             ]
             delegate: Rectangle {
                 required property var modelData
-                visible: modelData.shown
+                visible: modelData.shown && !bar.stepAside[modelData.name]
                 Layout.leftMargin: 8
                 implicitWidth: chipText.implicitWidth + 12
                 implicitHeight: 20
@@ -144,9 +183,8 @@ Item {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    enabled: modelData.action !== ""
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: actions.trigger(modelData.action)
+                    onClicked: modelData.name === "sleep" ? player.setSleepTimer(0) : actions.trigger(modelData.action)
                 }
             }
         }
@@ -156,14 +194,17 @@ Item {
         }
 
         BarButton {
+            visible: !bar.stepAside.mute
             iconName: player.muted ? "volume-muted" : "volume"
             actionId: "mute"
             lit: player.muted
         }
         VolumeBar {
+            visible: !bar.stepAside.volumeBar
             Layout.preferredWidth: 88
         }
         Label {
+            visible: !bar.stepAside.volumeNumber
             Layout.preferredWidth: 30
             Layout.leftMargin: 6
             text: Math.round(player.volume)
@@ -172,6 +213,7 @@ Item {
             font.features: { "tnum": 1 }
         }
         BarButton {
+            visible: !bar.stepAside.playlist
             iconName: "playlist"
             actionId: "playlist"
             lit: bar.playlistOpen

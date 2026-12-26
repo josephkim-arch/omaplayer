@@ -6,7 +6,7 @@ TARGET = omaplayer
 TEMPLATE = app
 
 # The one place the version lives; bin/release bumps it.
-VERSION = 1.0.0
+VERSION = 1.1.0
 DEFINES += OMAPLAYER_VERSION=\\\"$$VERSION\\\"
 
 HEADERS += \
@@ -21,6 +21,9 @@ HEADERS += \
     src/textencoding.h \
     src/settings.h \
     src/theme.h \
+    src/clipsaver.h \
+    src/music.h \
+    src/thumbnailer.h \
     src/timing.h \
     src/translator.h \
     src/videorenderer.h
@@ -37,6 +40,9 @@ SOURCES += \
     src/textencoding.cpp \
     src/settings.cpp \
     src/theme.cpp \
+    src/clipsaver.cpp \
+    src/music.cpp \
+    src/thumbnailer.cpp \
     src/translator.cpp \
     src/videorenderer.cpp
 

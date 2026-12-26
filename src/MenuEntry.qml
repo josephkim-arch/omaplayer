@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 
-// A menu row: the action on the left, its key on the right, an accent rule
-// on the highlighted row.
+// A menu row: the action on the left, its key on the right, and a filled
+// highlight under the pointer.
 MenuItem {
     id: entry
 
@@ -14,8 +14,20 @@ MenuItem {
     // itself and drops the binding.
     property bool tickable: false
     property bool ticked: false
+    // The first of a run of related rows: a line above sets it off.
+    property bool startsSection: false
+    readonly property int gap: startsSection ? 11 : 0
+    // Its submenu is open with a row of its own highlighted: this row only
+    // marks the way there.
+    readonly property bool onTheWay: subMenu !== null && subMenu.visible && subMenu.currentIndex >= 0
+    readonly property color ink: theme.foreground
 
-    implicitHeight: 30
+    implicitHeight: 30 + gap
+    implicitWidth: leftPadding + implicitContentWidth + rightPadding
+    topPadding: gap
+    bottomPadding: 0
+    topInset: gap
+    bottomInset: 0
     leftPadding: entry.tickable ? 30 : 14
     rightPadding: 14
     onTriggered: if (actionId !== "") actions.trigger(actionId)
@@ -27,6 +39,9 @@ MenuItem {
         Label {
             id: label
             anchors.left: parent.left
+            anchors.right: entry.keyLabel !== "" ? key.left : parent.right
+            anchors.rightMargin: entry.keyLabel !== "" ? 36 : entry.subMenu ? 16 : 0
+            elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             text: entry.text
             color: entry.enabled ? theme.foreground : theme.muted
@@ -37,7 +52,9 @@ MenuItem {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: entry.keyLabel
-            color: theme.muted
+            // The muted colour is picked to read on the background, not on the
+            // highlight.
+            color: entry.highlighted ? Qt.rgba(entry.ink.r, entry.ink.g, entry.ink.b, 0.8) : theme.muted
             font.pixelSize: 12
         }
     }
@@ -46,8 +63,9 @@ MenuItem {
         x: entry.mirrored ? entry.leftPadding : entry.width - width - entry.rightPadding
         anchors.verticalCenter: parent.verticalCenter
         visible: entry.subMenu
+        anchors.verticalCenterOffset: entry.gap / 2
         text: entry.mirrored ? "‹" : "›"
-        color: theme.muted
+        color: entry.highlighted ? entry.ink : theme.muted
         font.pixelSize: 14
     }
 
@@ -55,6 +73,7 @@ MenuItem {
     indicator: Label {
         x: 11
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: entry.gap / 2
         visible: entry.tickable && entry.ticked
         text: "✓"
         color: theme.accent
@@ -62,15 +81,21 @@ MenuItem {
         font.bold: true
     }
 
+    // The menus inset their rows evenly from the border, and the highlight's
+    // corners are the border's less that inset, so the two curves run parallel.
     background: Rectangle {
+        readonly property color fill: theme.selection
         implicitWidth: 220
-        color: entry.highlighted ? theme.selection : "transparent"
+        radius: Math.min(height / 2, Math.max(0, theme.radius - 6))
+        color: !entry.highlighted ? "transparent" : Qt.rgba(fill.r, fill.g, fill.b, entry.onTheWay ? 0.45 : 1)
 
         Rectangle {
-            visible: entry.highlighted
-            width: 2
-            height: parent.height
-            color: theme.accent
+            visible: entry.startsSection
+            x: 8
+            y: -Math.ceil(entry.gap / 2)
+            width: parent.width - 16
+            height: 1
+            color: Qt.rgba(entry.ink.r, entry.ink.g, entry.ink.b, 0.1)
         }
     }
 }

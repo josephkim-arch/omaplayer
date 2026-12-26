@@ -1,10 +1,13 @@
 #pragma once
 
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QObject>
 #include <QSize>
+#include <QTimer>
 #include <QVariant>
 
+class ClipSaver;
 struct mpv_handle;
 struct mpv_event;
 
@@ -26,14 +29,33 @@ class Player : public QObject {
     Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
     Q_PROPERTY(double speed READ speed NOTIFY speedChanged)
     Q_PROPERTY(double subDelay READ subDelay NOTIFY subDelayChanged)
+    // The subtitle on now, for a song's lyrics: empty when they're hidden.
+    Q_PROPERTY(QString subtitleText READ subtitleText NOTIFY subtitleTextChanged)
+    Q_PROPERTY(double audioDelay READ audioDelay NOTIFY audioDelayChanged)
+    // The A-B repeat's ends in seconds, -1 where one isn't set.
+    Q_PROPERTY(double loopStart READ loopStart NOTIFY loopChanged)
+    Q_PROPERTY(double loopEnd READ loopEnd NOTIFY loopChanged)
+    // How far a stream has been read ahead, in seconds; 0 for local files.
+    Q_PROPERTY(double buffered READ buffered NOTIFY bufferedChanged)
+    // Playback is held up waiting for data (or a seek), and how full the
+    // buffer is while it is, or -1 when that isn't known.
+    Q_PROPERTY(bool buffering READ buffering NOTIFY bufferingChanged)
+    Q_PROPERTY(int bufferingPercent READ bufferingPercent NOTIFY bufferingChanged)
     Q_PROPERTY(int playlistPosition READ playlistPosition NOTIFY playlistChanged)
     Q_PROPERTY(int playlistCount READ playlistCount NOTIFY playlistChanged)
     Q_PROPERTY(QVariantList playlist READ playlist NOTIFY playlistChanged)
     Q_PROPERTY(bool repeat READ repeat NOTIFY repeatChanged)
     // "off", "file" (this one over and over), or "playlist".
+    // The sleep timer: minutes chosen, 0 when off, or -1 for the end of the
+    // file, and the minutes left, rounded up.
+    Q_PROPERTY(int sleepTimer READ sleepTimer NOTIFY sleepChanged)
+    Q_PROPERTY(int sleepLeft READ sleepLeft NOTIFY sleepChanged)
     Q_PROPERTY(QString repeatMode READ repeatMode NOTIFY repeatChanged)
     Q_PROPERTY(QSize videoSize READ videoSize NOTIFY videoSizeChanged)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
+    // [{ title, time }], and the index of the one playing, or -1.
+    Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)
+    Q_PROPERTY(int chapter READ chapter NOTIFY chapterChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
@@ -57,14 +79,25 @@ public:
     double volume() const { return m_volume; }
     bool muted() const { return m_muted; }
     double speed() const { return m_speed; }
+    QString subtitleText() const { return m_subtitlesShown ? m_subtitleText : QString(); }
     double subDelay() const { return m_subDelay; }
+    double audioDelay() const { return m_audioDelay; }
+    double loopStart() const { return m_loopStart; }
+    double loopEnd() const { return m_loopEnd; }
+    double buffered() const { return m_buffered; }
+    bool buffering() const { return m_starved || m_seeking; }
+    int bufferingPercent() const { return m_starved ? m_bufferingPercent : -1; }
     int playlistPosition() const { return m_playlistPosition; }
     int playlistCount() const { return m_playlistCount; }
     QVariantList playlist() const { return m_playlist; }
     bool repeat() const { return m_loopFile || m_loopPlaylist; }
+    int sleepTimer() const { return m_sleepTimer; }
+    int sleepLeft() const { return m_sleepLeft; }
     QString repeatMode() const { return m_loopFile ? "file" : m_loopPlaylist ? "playlist" : "off"; }
     QSize videoSize() const { return m_videoSize; }
     QVariantList tracks() const { return m_tracks; }
+    QVariantList chapters() const { return m_chapters; }
+    int chapter() const { return m_chapter; }
     QString error() const { return m_error; }
 
     // Paths, file URLs, or stream URLs. The first replaces what's playing and
@@ -84,12 +117,22 @@ public:
 
     Q_INVOKABLE void playIndex(int index);
     Q_INVOKABLE void removeIndex(int index);
+    // Moves an entry so that it ends up at index to; what's playing plays on.
+    Q_INVOKABLE void moveIndex(int from, int to);
     Q_INVOKABLE void togglePause();
     // Off, then this file over and over, then the whole playlist.
     Q_INVOKABLE void cycleRepeat();
+    // Pauses after this many minutes, or at the end of the file (-1). 0 turns
+    // it off.
+    Q_INVOKABLE void setSleepTimer(int minutes);
+    // Off, then longer and longer, then the end of the file.
+    Q_INVOKABLE void cycleSleepTimer();
     // A-B repeat: "a" and "b" mark the ends at the current moment, "clear"
     // ends the loop. Marking B first loops from the start.
     Q_INVOKABLE void setLoopPoint(const QString &which);
+    // Subtitle sync by ear: called when a line is heard and when it's seen,
+    // in either order. The second call sets the delay between them.
+    Q_INVOKABLE void markSubtitle(bool heard);
     // Saves the current frame to the screenshot folder, or copies it.
     Q_INVOKABLE void screenshot(bool toClipboard = false);
     Q_INVOKABLE QString lastScreenshot() const { return m_lastScreenshot; }
@@ -107,6 +150,10 @@ public:
     void reportError(const QString &message);
     // The window's render context exists; files asked for before it now load.
     void setVideoReady();
+    // Whether the last file holds its final frame instead of closing.
+    void setHoldAtEnd(bool hold);
+    // For tests: a minute of the sleep timer in milliseconds.
+    void setSleepMinute(int ms) { m_sleepMinute = ms; }
     // Opening a single local file queues the rest of its folder around it.
     void setFolderPlaylist(bool enabled) { m_folderPlaylist = enabled; }
 
@@ -119,6 +166,10 @@ public:
     // A second subtitle in these language codes shows at the top, for
     // watching in two languages at once. Empty turns it off.
     void setSecondLanguage(const QStringList &codes);
+    // Saves the A-B range of a local file as a clip, in ClipSaver::folder().
+    Q_INVOKABLE void saveClip();
+    Q_INVOKABLE QString lastClip() const { return m_lastClip; }
+
     // folder: where screenshots go; subtitles: whether they're in the picture;
     // format: png, jpg, or webp.
     void setScreenshotOptions(const QString &folder, bool subtitles, const QString &format);
@@ -139,12 +190,23 @@ signals:
     void mutedChanged();
     void speedChanged();
     void subDelayChanged();
+    void subtitleTextChanged();
+    void audioDelayChanged();
+    void loopChanged();
+    void bufferedChanged();
+    void bufferingChanged();
     void playlistChanged();
     void repeatChanged();
+    void sleepChanged();
     void videoSizeChanged();
     void tracksChanged();
+    void chaptersChanged();
+    void chapterChanged();
     void errorChanged();
     void fileLoaded();
+    // A file that had been playing is gone, and where it stood; 0 once it
+    // was watched to the end.
+    void fileLeft(const QString &path, double position, double duration);
     // Playback picked up again after a seek (or at a file's start).
     void seeked();
     // The last file played to its end and nothing more is queued.
@@ -156,6 +218,7 @@ private:
     void handleEvent(const mpv_event &event);
     void handleProperty(quint64 id, const QVariant &value);
     void refresh(const QString &kind);
+    void updateBuffered();
     void rememberPosition();
     void sendCommand(const QList<QByteArray> &args, quint64 userdata = 0);
     void load(const QStringList &paths);
@@ -164,6 +227,10 @@ private:
     void loadSubtitles();
     void chooseSecondSubtitle();
     void addNextSubtitle();
+    void updateSleep();
+    void sleepNow();
+    void applyKeepOpen();
+    QString momentName(double from, double to = -1);
     void screenshotInSoftware(const QString &path, const QString &kind);
     void finishScreenshot(const QString &kind, bool ok);
     static QStringList normalize(const QVariantList &items);
@@ -192,7 +259,33 @@ private:
     double m_volume = 100;
     bool m_muted = false;
     double m_speed = 1;
+    int m_sleepTimer = 0;
+    int m_sleepLeft = 0;
+    int m_sleepMinute = 60000;
+    QTimer m_sleepTick;
+    QDeadlineTimer m_sleepAt;
+    // The sleep timer stopped at the end of a file, and it's still there.
+    bool m_sleptAtEnd = false;
+    bool m_holdAtEnd = true;
+    QByteArray m_keepOpen = "yes";
     double m_subDelay = 0;
+    QString m_subtitleText;
+    bool m_subtitlesShown = true;
+    // Where a line was last heard and seen, and the delay and track it was
+    // seen with. Negative when there's no mark.
+    double m_heardAt = -1;
+    double m_seenAt = -1;
+    double m_seenDelay = 0;
+    QVariant m_seenTrack;
+    double m_audioDelay = 0;
+    double m_loopStart = -1;
+    double m_loopEnd = -1;
+    bool m_network = false;
+    double m_cacheTime = 0;
+    double m_buffered = 0;
+    bool m_starved = false;
+    bool m_seeking = false;
+    int m_bufferingPercent = 0;
     int m_playlistPosition = -1;
     int m_playlistCount = 0;
     QVariantList m_playlist;
@@ -205,14 +298,22 @@ private:
     bool m_screenshotSubtitles = true;
     QString m_screenshotFormat = "png";
     QString m_lastScreenshot;
+    ClipSaver *m_clipSaver = nullptr;
+    QString m_lastClip;
     QVariantMap m_savedPicture;
     QList<QList<QByteArray>> m_subtitleQueue;
     bool m_announceSubtitle = false;
+    // Where the file playing now has got to, kept as mpv takes it away.
+    bool m_loaded = false;
+    double m_lastPosition = 0;
+    double m_lastDuration = 0;
     // What to go back to when something opened from the clipboard won't play.
     QString m_fallbackPath;
     double m_fallbackPosition = 0;
     bool m_restoring = false;
     QSize m_videoSize;
     QVariantList m_tracks;
+    QVariantList m_chapters;
+    int m_chapter = -1;
     QString m_error;
 };

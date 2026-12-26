@@ -1,11 +1,16 @@
 #include "settings.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeySequence>
 #include <QLocale>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QThreadPool>
 
 #include "actions.h"
 #include "player.h"
@@ -24,17 +29,17 @@ Settings::Settings(Player *player, Actions *actions, const QString &file, QObjec
         m_values.insert(spec.key, normalize(spec, m_store->value(spec.key, spec.fallback)));
     m_session = m_values;
 
-    // The last files played, newest first, for Reopen Last File.
-    connect(m_player, &Player::fileLoaded, this, [this] {
-        const QString path = m_player->path();
-        if (path.isEmpty())
-            return;
-        QStringList recent = m_store->value("state/recent").toStringList();
-        recent.removeAll(path);
-        recent.prepend(path);
-        m_store->setValue("state/recent", recent.mid(0, 2));
+    connect(m_player, &Player::fileLoaded, this, [this] { remember(m_player->path()); });
+    connect(m_player, &Player::fileLeft, this, [this](const QString &path, double position, double duration) {
+        rememberDetails(path, {{"position", position}, {"duration", duration}});
+        findMissing();
     });
-
+    // A stream's name can come after the stream does.
+    connect(m_player, &Player::titleChanged, this, [this] {
+        if (!m_player->idle() && !m_player->title().isEmpty() && m_player->path().contains("://"))
+            rememberDetails(m_player->path(), {{"title", m_player->title()}});
+    });
+    findMissing();
 
     // One line per key, so any key, ";" and "," included, round-trips.
     m_store->beginGroup("keys");
@@ -44,10 +49,19 @@ Settings::Settings(Player *player, Actions *actions, const QString &file, QObjec
     m_actions->setOverrides(m_bindings);
 }
 
+Settings::~Settings() {
+    // Closing the window in the middle of a file.
+    if (m_player->idle() || m_player->duration() <= 0)
+        return;
+    const bool done = m_player->position() > m_player->duration() - 5;
+    rememberDetails(m_player->path(), {{"position", done ? 0 : m_player->position()}, {"duration", m_player->duration()}});
+}
+
 const QList<Settings::Spec> &Settings::specs() {
     static const QList<Spec> table = {
         {"playback/resume", true},
         {"playback/folderPlaylist", true},
+        {"playback/recent", true},
         {"playback/atEnd", "hold", {"hold", "clear", "quit"}},
         {"playback/seekStep", "5", {"1", "3", "5", "10"}},
         {"playback/seekLongStep", "30", {"10", "30", "60"}},
@@ -62,6 +76,7 @@ const QList<Settings::Spec> &Settings::specs() {
         {"video/deband", false},
         {"video/deinterlace", false},
         {"video/keepAwake", true},
+        {"video/thumbnails", true},
         // 1080p by default: "best" is often 4K AV1, which many graphics cards
         // can't decode, and software decoding at that size drops frames.
         {"video/streamQuality", "1080", {"best", "2160", "1440", "1080", "720", "480"}},
@@ -199,9 +214,11 @@ void Settings::apply(const QString &key) {
         m_player->set("resume-playback", value.toBool());
     else if (key == "playback/folderPlaylist")
         m_player->setFolderPlaylist(value.toBool());
+    else if (key == "playback/recent")
+        emit recentChanged();
     else if (key == "playback/atEnd")
         // Quitting at the end is the window's to do, on Player::finished.
-        m_player->set("keep-open", value.toString() == "hold");
+        m_player->setHoldAtEnd(value.toString() == "hold");
     else if (key == "playback/seekStep" || key == "playback/seekLongStep")
         m_actions->setSeekSteps(m_values.value("playback/seekStep").toInt(), m_values.value("playback/seekLongStep").toInt());
     else if (key == "playback/exactSeek")
@@ -458,6 +475,94 @@ QString Settings::lastFile() const {
         if (path != m_player->path() || m_player->idle())
             return path;
     return {};
+}
+
+// Recent files are two entries in the store: the paths, newest first, and a
+// JSON object of what's known about each, keyed by path. Every change starts
+// from the file, which another window may have written since.
+void Settings::remember(const QString &path) {
+    if (path.isEmpty())
+        return;
+    m_store->sync();
+    QStringList paths = m_store->value("state/recent").toStringList();
+    paths.removeAll(path);
+    paths.prepend(path);
+    // With the list off, only what Reopen Last File needs.
+    storeRecent(paths.mid(0, m_values.value("playback/recent").toBool() ? 10 : 2), recentDetails());
+    if (path.contains("://"))
+        rememberDetails(path, {{"title", m_player->title()}});
+}
+
+void Settings::rememberDetails(const QString &path, const QVariantMap &details) {
+    m_store->sync();
+    // Cleared or taken off the list while it played: it stays off.
+    const QStringList paths = m_store->value("state/recent").toStringList();
+    if (!paths.contains(path))
+        return;
+    QVariantMap all = recentDetails();
+    QVariantMap entry = all.value(path).toMap();
+    entry.insert(details);
+    all.insert(path, entry);
+    storeRecent(paths, all);
+}
+
+QVariantMap Settings::recentDetails() const {
+    return QJsonDocument::fromJson(m_store->value("state/recentDetails").toString().toUtf8()).object().toVariantMap();
+}
+
+void Settings::storeRecent(const QStringList &paths, const QVariantMap &details) {
+    QVariantMap kept;
+    for (const auto &path : paths)
+        if (details.contains(path))
+            kept.insert(path, details.value(path));
+    m_store->setValue("state/recent", paths);
+    m_store->setValue("state/recentDetails",
+                      QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(kept)).toJson(QJsonDocument::Compact)));
+    emit recentChanged();
+}
+
+QVariantList Settings::recent() const {
+    QVariantList list;
+    if (!m_values.value("playback/recent").toBool())
+        return list;
+    const QVariantMap details = recentDetails();
+    for (const auto &path : m_store->value("state/recent").toStringList()) {
+        if (m_missing.contains(path))
+            continue;
+        QVariantMap entry = details.value(path).toMap();
+        entry.insert("path", path);
+        list.append(entry);
+    }
+    return list;
+}
+
+void Settings::forgetRecent(const QString &path) {
+    m_store->sync();
+    QStringList paths = m_store->value("state/recent").toStringList();
+    paths.removeAll(path);
+    storeRecent(paths, recentDetails());
+}
+
+void Settings::clearRecent() {
+    storeRecent({}, {});
+}
+
+// On a thread of its own: a network drive that's gone can take a minute to
+// say so, and the window doesn't wait for it.
+void Settings::findMissing() {
+    const QStringList paths = m_store->value("state/recent").toStringList();
+    QThreadPool::globalInstance()->start([paths, settings = QPointer<Settings>(this)] {
+        QSet<QString> missing;
+        for (const auto &path : paths)
+            if (!path.contains("://") && !QFile::exists(path))
+                missing.insert(path);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [settings, missing] {
+            if (!settings || settings->m_missing == missing)
+                return;
+            settings->m_missing = missing;
+            emit settings->recentChanged();
+        }, Qt::QueuedConnection);
+    });
 }
 
 bool Settings::updatesWithOmarchy() {

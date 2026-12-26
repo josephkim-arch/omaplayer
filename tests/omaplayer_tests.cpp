@@ -11,6 +11,7 @@
 #include <QKeySequence>
 #include <QProcess>
 #include <QSettings>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -27,10 +28,12 @@
 #include "mpris.h"
 #include "sami.h"
 #include "textencoding.h"
+#include "music.h"
 #include "player.h"
 #include "settings.h"
 #include "subtitles.h"
 #include "theme.h"
+#include "thumbnailer.h"
 #include "timing.h"
 #include "translator.h"
 
@@ -441,6 +444,59 @@ private slots:
         QCOMPARE(names, (QStringList{"Episode 1.mkv", "Episode 2.mkv", "Episode 10.mkv"}));
     }
 
+    void playlistEntriesMove()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("a.mkv"));
+        QStringList files{clip};
+        for (const char *name : {"b.mkv", "c.mkv", "d.mkv"}) {
+            files.append(dir.filePath(name));
+            QVERIFY(QFile::copy(clip, files.last()));
+        }
+        Player player(Player::Output::None);
+        player.command({"set", "keep-open", "always"});
+        player.openPaths(files);
+        QTRY_COMPARE_WITH_TIMEOUT(player.playlist().size(), 4, 10000);
+        QTRY_COMPARE(player.playlistPosition(), 0);
+        auto order = [&] {
+            QString names;
+            for (const auto &entry : player.playlist())
+                names += QFileInfo(entry.toMap().value("filename").toString()).baseName();
+            return names;
+        };
+
+        // Down, to the end, and up; what plays keeps playing.
+        player.moveIndex(0, 2);
+        QTRY_COMPARE(order(), QString("bcad"));
+        QTRY_COMPARE(player.playlistPosition(), 2);
+        QCOMPARE(player.path(), clip);
+        player.moveIndex(0, 3);
+        QTRY_COMPARE(order(), QString("cadb"));
+        QTRY_COMPARE(player.playlistPosition(), 1);
+        player.moveIndex(3, 0);
+        QTRY_COMPARE(order(), QString("bcad"));
+        QTRY_COMPARE(player.playlistPosition(), 2);
+
+        // Moves that can't be are ignored.
+        player.moveIndex(1, 1);
+        player.moveIndex(-1, 2);
+        player.moveIndex(1, 4);
+
+        // Stopped, Play goes back to the same file though it has moved.
+        player.stop();
+        QTRY_VERIFY(player.idle());
+        player.moveIndex(2, 0);
+        QTRY_COMPARE(order(), QString("abcd"));
+        player.moveIndex(3, 0);
+        QTRY_COMPARE(order(), QString("dabc"));
+        player.removeIndex(0);
+        QTRY_COMPARE(order(), QString("abc"));
+        player.togglePause();
+        QTRY_VERIFY(!player.idle());
+        QTRY_COMPARE(player.playlistPosition(), 0);
+        QCOMPARE(player.path(), clip);
+    }
+
     void playerLoadsSubtitlesInAnyEncoding()
     {
         QTemporaryDir dir;
@@ -500,7 +556,7 @@ private slots:
         Player player(Player::Output::None);
         Actions actions(&player);
         const QHash<QString, QString> expected = {
-            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"go-to-time", "Ctrl+G"},
+            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"save-clip", "Ctrl+S"}, {"find-in-playlist", "Ctrl+F"}, {"sleep-timer", "Ctrl+T"}, {"go-to-time", "Ctrl+G"},
             {"chapter-previous", "Ctrl+PgUp"}, {"chapter-next", "Ctrl+PgDown"},
             {"screenshot", "Ctrl+E"}, {"copy-frame", "Ctrl+C"},
             {"brightness-down", "W"}, {"brightness-up", "E"}, {"contrast-down", "R"}, {"contrast-up", "T"},
@@ -509,7 +565,7 @@ private slots:
             {"seek-start", "Backspace"}, {"seek-middle", "Ctrl+Backspace"}, {"seek-near-end", "Shift+Backspace"},
             {"seek-back-minute", "Shift+Left"}, {"seek-forward-5-minutes", "Ctrl+Alt+Right"}, {"go-to-time", "G"},
             {"sub-line-previous", "Home"}, {"sub-line-next", "End"}, {"sub-line-replay", "Ctrl+Home"},
-            {"next-subtitle", "L"}, {"next-audio", "A"}, {"sub-sync-reset", "/"}, {"mirror", "Ctrl+Z"},
+            {"next-subtitle", "L"}, {"next-audio", "A"}, {"sub-sync-reset", "/"}, {"sub-heard", "H"}, {"sub-seen", "S"}, {"mirror", "Ctrl+Z"},
             {"reopen-last", "Ctrl+Y"}, {"stop", "F4"}, {"quit", "Ctrl+Q"}, {"normalize", "Shift+N"},
             {"sub-up", "Alt+Up"}, {"sub-down", "Alt+Down"}, {"sub-bigger", "Alt+PgUp"}, {"sub-smaller", "Alt+PgDown"},
         };
@@ -671,6 +727,9 @@ private slots:
         player.setLoopPoint("b");
         QTRY_VERIFY(qAbs(player.get("ab-loop-b").toDouble() - 4) < 0.2);
         QCOMPARE(player.get("ab-loop-a").toDouble(), 0.0);
+        // The timeline's marks follow.
+        QTRY_COMPARE(player.loopStart(), 0.0);
+        QTRY_VERIFY(qAbs(player.loopEnd() - 4) < 0.2);
 
         player.seekTo(2, true);
         QTRY_VERIFY(qAbs(player.position() - 2) < 0.2);
@@ -684,9 +743,181 @@ private slots:
         player.setLoopPoint("a");
         QTRY_VERIFY(qAbs(player.get("ab-loop-a").toDouble() - 8) < 0.2);
         QCOMPARE(player.get("ab-loop-b").toString(), QString("no"));
+        QTRY_COMPARE(player.loopEnd(), -1.0);
 
         player.setLoopPoint("clear");
         QTRY_COMPARE(player.get("ab-loop-a").toString(), QString("no"));
+        QTRY_COMPARE(player.loopStart(), -1.0);
+        // A local file is never drawn as buffered.
+        QCOMPARE(player.buffered(), 0.0);
+    }
+
+    void recentFilesKeepTheirPlace()
+    {
+        QTemporaryDir dir;
+        const QString first = makeClip(dir.filePath("first.mkv"), 20);
+        const QString second = makeClip(dir.filePath("second.mkv"), 20);
+        const QString file = dir.filePath("settings.conf");
+        auto entry = [](const Settings &settings, int index) { return settings.recent().value(index).toMap(); };
+        {
+            Player player(Player::Output::None);
+            Actions actions(&player);
+            Settings settings(&player, &actions, file);
+            settings.set("playback/folderPlaylist", false);
+            QVERIFY(settings.recent().isEmpty());
+
+            QVERIFY(loadPaused(player, first));
+            player.seekTo(6, true);
+            QTRY_VERIFY(qAbs(player.position() - 6) < 0.2);
+            QVERIFY(loadPaused(player, second));
+            QTRY_COMPARE(settings.recent().size(), 2);
+            QCOMPARE(entry(settings, 0).value("path").toString(), second);
+            QCOMPARE(entry(settings, 1).value("path").toString(), first);
+            QTRY_VERIFY(qAbs(entry(settings, 1).value("position").toDouble() - 6) < 0.3);
+            QVERIFY(qAbs(entry(settings, 1).value("duration").toDouble() - 20) < 0.5);
+
+            // Stopped in its last seconds, it starts from the top.
+            player.seekTo(18, true);
+            QTRY_VERIFY(qAbs(player.position() - 18) < 0.2);
+            player.stop();
+            QTRY_VERIFY(player.idle());
+            QTRY_VERIFY(entry(settings, 0).value("duration").toDouble() > 19);
+            QCOMPARE(entry(settings, 0).value("position").toDouble(), 0.0);
+
+            // Closing the window keeps the place too.
+            QVERIFY(loadPaused(player, second));
+            player.seekTo(9, true);
+            QTRY_VERIFY(qAbs(player.position() - 9) < 0.2);
+        }
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        Settings settings(&player, &actions, file);
+        QCOMPARE(settings.recent().size(), 2);
+        QVERIFY(qAbs(entry(settings, 0).value("position").toDouble() - 9) < 0.3);
+
+        settings.set("playback/recent", false);
+        QVERIFY(settings.recent().isEmpty());
+        settings.set("playback/recent", true);
+        QCOMPARE(settings.recent().size(), 2);
+
+        // A file that's gone isn't offered.
+        QVERIFY(QFile::remove(first));
+        {
+            Settings later(&player, &actions, file);
+            QTRY_COMPARE(later.recent().size(), 1);
+        }
+        settings.forgetRecent(second);
+        QCOMPARE(settings.lastFile(), first);
+        settings.clearRecent();
+        QVERIFY(settings.recent().isEmpty());
+        QCOMPARE(settings.lastFile(), QString());
+    }
+
+    // Plain white is 203 nits in HDR, and half as bright is a mid grey: neither
+    // may wash out, and a highlight still shows as brighter than white.
+    void hdrPreviewsKeepTheirTones_data() {
+        QTest::addColumn<QString>("transfer");
+        QTest::addColumn<QList<int>>("codes");
+        // 50, 203, and 1000 nits as 10-bit luma.
+        QTest::newRow("PQ") << "smpte2084" << QList<int>{450, 573, 723};
+        QTest::newRow("HLG") << "arib-std-b67" << QList<int>{501, 721, 940};
+    }
+
+    void hdrPreviewsKeepTheirTones() {
+        QFETCH(QString, transfer);
+        QFETCH(QList<int>, codes);
+        QTemporaryDir dir;
+        const QString clip = dir.filePath("hdr.mkv");
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Three bands, side by side; only the container says it's HDR.
+        const QString bands = QString("color=black:s=640x360:r=5:d=4,format=yuv420p10le,"
+                                      "geq=lum='if(lt(X,213),%1,if(lt(X,426),%2,%3))':cb=512:cr=512,"
+                                      "setparams=color_primaries=bt2020:color_trc=%4:colorspace=bt2020nc:range=limited")
+                                  .arg(codes[0]).arg(codes[1]).arg(codes[2]).arg(transfer);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", bands, "-c:v", "ffv1", clip}), 0);
+
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        Thumbnailer thumbnailer(&player);
+        QVERIFY(loadPaused(player, clip));
+        QTRY_VERIFY(player.duration() > 3 && thumbnailer.available());
+        // The first picture, and one after it.
+        for (const double at : {1.0, 3.0}) {
+            thumbnailer.clear();
+            thumbnailer.request(at, 2);
+            QTRY_VERIFY(!thumbnailer.source().isEmpty());
+            QCOMPARE(thumbnailer.size(), QSizeF(240, 135));
+            const QImage image = thumbnailer.image();
+            const QColor grey = image.pixelColor(80, 120), white = image.pixelColor(240, 120), highlight = image.pixelColor(400, 120);
+            QVERIFY2(grey.green() > 120 && grey.green() < 150, qPrintable(grey.name()));
+            QVERIFY2(white.green() > 200 && white.green() < 235, qPrintable(white.name()));
+            QVERIFY2(highlight.green() > white.green() + 15, qPrintable(highlight.name()));
+            QVERIFY(qAbs(white.red() - white.blue()) < 4);
+        }
+    }
+
+    void timelinePreviewsShowTheRightMoment()
+    {
+        QTemporaryDir dir;
+        // Ten seconds of red, then ten of blue, sideways in the second file.
+        const QString clip = dir.filePath("colours.mkv"), turned = dir.filePath("turned.mp4");
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=640x360:r=25:d=10",
+                                              "-f", "lavfi", "-i", "color=blue:s=640x360:r=25:d=10",
+                                              "-filter_complex", "[0][1]concat", "-c:v", "libx264", "-g", "25", clip}), 0);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-display_rotation", "90", "-i", clip, "-c", "copy", turned}), 0);
+        const QString sound = dir.filePath("sound.m4a");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=d=3", sound}), 0);
+
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        Thumbnailer thumbnailer(&player);
+        thumbnailer.request(5);
+        QVERIFY(thumbnailer.source().isEmpty());
+
+        auto shows = [&](bool red) {
+            const QColor colour = thumbnailer.image().pixelColor(20, 20);
+            return red ? colour.red() > 200 && colour.blue() < 50 : colour.blue() > 200 && colour.red() < 50;
+        };
+        QVERIFY(loadPaused(player, clip));
+        QTRY_VERIFY(player.duration() > 19 && thumbnailer.available());
+        thumbnailer.request(5, 2);
+        QTRY_VERIFY(!thumbnailer.source().isEmpty());
+        QVERIFY(shows(true));
+        QCOMPARE(thumbnailer.size(), QSizeF(240, 135));
+        QCOMPARE(thumbnailer.image().size(), QSize(480, 270));
+        // A sweep ends on where it stopped, whatever came before.
+        for (int i = 0; i < 15; ++i)
+            thumbnailer.request(5 + i * 0.7, 2);
+        QTRY_VERIFY(shows(false));
+        thumbnailer.request(5, 2);
+        QTRY_VERIFY(shows(true));
+        thumbnailer.clear();
+        QVERIFY(thumbnailer.source().isEmpty());
+
+        // A phone's sideways video stands up, inside the same box.
+        QVERIFY(loadPaused(player, turned));
+        QVERIFY(thumbnailer.source().isEmpty());
+        QTRY_VERIFY(player.duration() > 19 && thumbnailer.available());
+        thumbnailer.request(15);
+        QTRY_VERIFY(!thumbnailer.source().isEmpty());
+        QVERIFY(shows(false));
+        QCOMPARE(thumbnailer.image().height(), 136);
+        QVERIFY(thumbnailer.image().width() < 80);
+        // Turned from the menu, it lies down again.
+        player.set("video-rotate", 90);
+        QTRY_COMPARE(player.get("video-rotate").toInt(), 90);
+        thumbnailer.clear();
+        thumbnailer.request(15);
+        QTRY_COMPARE(thumbnailer.image().width(), 240);
+        QVERIFY(shows(false));
+
+        // Nothing to show for sound.
+        QVERIFY(loadPaused(player, sound));
+        QTRY_VERIFY(player.duration() > 2);
+        QVERIFY(!thumbnailer.available());
     }
 
     void screenshotsSaveAndCopy()
@@ -720,6 +951,269 @@ private slots:
         QCOMPARE(osd.last().first().toString(), QString("screenshot-copy"));
         QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(320, 240));
         QVERIFY(!QFileInfo::exists(player.lastScreenshot()));
+    }
+
+    void clipsAreSaved_data()
+    {
+        QTest::addColumn<QString>("extension");
+        QTest::addColumn<QString>("saved");
+        QTest::addColumn<bool>("exact");
+        QTest::newRow("mkv") << "mkv" << "mkv" << false;
+        QTest::newRow("mp4") << "mp4" << "mp4" << true;
+        QTest::newRow("ts") << "ts" << "ts" << false;
+        QTest::newRow("avi") << "avi" << "mkv" << false;
+        QTest::newRow("mpg") << "mpg" << "mkv" << false;
+        // An H.264 video isn't WebM, whatever its name says.
+        QTest::newRow("misnamed") << "webm" << "mkv" << false;
+    }
+
+    // The A-B range as a file: the right part, picture and sound from the
+    // beginning, and never over another clip.
+    void clipsAreSaved()
+    {
+        QFETCH(QString, extension);
+        QFETCH(QString, saved);
+        QFETCH(bool, exact);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("Holiday: 100% fun." + extension);
+        {
+            // Keyframes 4 s apart. A line before the clip, one across its
+            // start, and one inside it.
+            write(dir.filePath("lines"), "1\n00:00:02,000 --> 00:00:03,000\nBefore\n\n2\n00:00:09,000 --> 00:00:10,500\nAcross\n\n"
+                                         "3\n00:00:11,000 --> 00:00:12,000\nInside\n");
+            QProcess ffmpeg;
+            QStringList arguments{"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25", "-f", "lavfi", "-i", "sine"};
+            if (exact)
+                arguments << "-f" << "srt" << "-i" << dir.filePath("lines") << "-c:s" << "mov_text";
+            arguments << QStringList{"-t", "20", "-g", "100", "-c:v", extension == "mpg" ? "mpeg2video" : "libx264"};
+            if (extension == "webm")
+                arguments << "-f" << "matroska";
+            ffmpeg.start("ffmpeg", arguments << "file:" + path);
+            QVERIFY(ffmpeg.waitForFinished(30000) && ffmpeg.exitCode() == 0);
+        }
+        qputenv("OMARCHY_SCREENRECORD_DIR", dir.filePath("clips").toUtf8());
+        const auto cleanup = qScopeGuard([] { qunsetenv("OMARCHY_SCREENRECORD_DIR"); });
+        Player player(Player::Output::None);
+        QVERIFY(loadPaused(player, path));
+        QSignalSpy osd(&player, &Player::osd);
+        player.saveClip();
+        QCOMPARE(osd.last().first().toString(), QString("clip-none"));
+        player.command({"set", "ab-loop-a", "10"});
+        player.command({"set", "ab-loop-b", "13"});
+        QTRY_COMPARE(player.loopEnd(), 13.0);
+        const auto save = [&] {
+            osd.clear();
+            player.saveClip();
+            return QTest::qWaitFor([&] { return osd.last().first().toString() != "clip-saving"; }, 15000)
+                && osd.last().first().toString() == "clip-saved";
+        };
+        QVERIFY(save());
+        const QString clip = player.lastClip();
+        QCOMPARE(QFileInfo(clip).fileName(), "Holiday: 100% fun 00.00.10-00.00.13." + saved);
+        QVERIFY(save());
+        QCOMPARE(QFileInfo(player.lastClip()).fileName(), "Holiday: 100% fun 00.00.10-00.00.13 (2)." + saved);
+        // Nothing half-done stays behind.
+        QCOMPARE(QDir(dir.filePath("clips")).entryList(QDir::Files | QDir::Hidden).size(), 2);
+
+        // Both tracks begin together, at the keyframe before 10 s at the
+        // earliest, and run to 13 s.
+        QProcess probe;
+        probe.start("ffprobe", {"-v", "error", "-show_entries", "packet=codec_type,pts_time,duration_time", "-of", "csv=p=0", "file:" + clip});
+        QVERIFY(probe.waitForFinished(10000));
+        double first[2] = {1e9, 1e9}, last[2] = {-1e9, -1e9};
+        for (const auto &line : probe.readAllStandardOutput().split('\n')) {
+            const auto fields = line.split(',');
+            // Before zero is MP4's hidden lead-in.
+            if (fields.size() < 2 || fields.at(1).toDouble() < 0)
+                continue;
+            const int kind = fields.at(0) == "video" ? 0 : 1;
+            first[kind] = qMin(first[kind], fields.at(1).toDouble());
+            last[kind] = qMax(last[kind], fields.at(1).toDouble());
+        }
+        const QByteArray seen = QString("%1: video %2 to %3, audio %4 to %5").arg(extension).arg(first[0]).arg(last[0]).arg(first[1]).arg(last[1]).toUtf8();
+        QVERIFY2(qAbs(first[0] - first[1]) < 0.5, seen);
+        QVERIFY2(qAbs(last[0] - last[1]) < 0.5, seen);
+        QVERIFY2(last[0] - first[0] > 2.7 && last[0] - first[0] < 7.5, seen);
+        // Played back, an MP4 begins right at the start.
+        Player check(Player::Output::None);
+        QVERIFY(loadPaused(check, clip));
+        QTRY_VERIFY(check.duration() > 0);
+        if (exact) {
+            QProcess lines;
+            lines.start("ffmpeg", {"-v", "error", "-i", "file:" + clip, "-map", "0:s", "-f", "srt", "-"});
+            QVERIFY(lines.waitForFinished(10000));
+            const QByteArray text = lines.readAllStandardOutput();
+            QVERIFY2(!text.contains("Before") && text.contains("00:00:00,000 --> 00:00:00,500\nAcross")
+                     && text.contains("00:00:01,000 --> 00:00:02,000\nInside"), text);
+        }
+        if (exact)
+            QVERIFY2(qAbs(check.duration() - 3) < 0.3, qPrintable(QString::number(check.duration())));
+    }
+
+    void songsShowTheirCover()
+    {
+        QTemporaryDir dir;
+        const auto ffmpeg = [](const QStringList &arguments) {
+            QProcess process;
+            process.start("ffmpeg", QStringList{"-v", "error", "-y"} + arguments);
+            return process.waitForFinished(30000) && process.exitCode() == 0;
+        };
+        const auto cover = [&](const QString &name, const QString &colour, const QString &size) {
+            return ffmpeg({"-f", "lavfi", "-i", "color=" + colour + ":s=" + size, "-frames:v", "1", dir.filePath(name)});
+        };
+        const QStringList tone{"-f", "lavfi", "-i", "sine", "-t", "20"};
+        QDir(dir.path()).mkdir("folder");
+        QVERIFY(cover("red.png", "red", "300x300") && cover("folder/cover.jpg", "blue", "400x200"));
+        const QString inside = dir.filePath("inside.mp3"), beside = dir.filePath("folder/beside.ogg");
+        const QString plain = dir.filePath("03. No tags.wav"), video = makeClip(dir.filePath("video.mkv"), 5);
+        QVERIFY(ffmpeg({"-f", "lavfi", "-i", "sine", "-i", dir.filePath("red.png"), "-t", "20", "-map", "0", "-map", "1", "-c:v", "copy",
+                        "-disposition:v", "attached_pic", "-metadata", "title=Song", "-metadata", "artist=Singer", "-metadata", "album=Album", inside}));
+        QVERIFY(ffmpeg(tone + QStringList{"-metadata", "title=Other", beside}));
+        QVERIFY(ffmpeg(tone + QStringList{plain}));
+        write(dir.filePath("inside.srt"), "1\n00:00:00,000 --> 00:00:19,000\nLa la la\n");
+
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        Music music(&player);
+        const std::unique_ptr<QQuickImageProvider> provider(music.provider());
+        const auto picture = [&] {
+            QSize size;
+            return provider->requestImage(QString(), &size, QSize());
+        };
+        QVERIFY(!music.active());
+
+        QVERIFY(loadPaused(player, inside));
+        QTRY_VERIFY(music.active());
+        QTRY_VERIFY(!music.cover().isEmpty());
+        QCOMPARE(music.title(), QString("Song"));
+        QCOMPARE(music.artist(), QString("Singer"));
+        QCOMPARE(music.album(), QString("Album"));
+        QCOMPARE(picture().size(), QSize(300, 300));
+        QVERIFY(picture().pixelColor(5, 5).red() > 200);
+        // Its lyrics, unless subtitles are hidden.
+        QTRY_COMPARE(player.subtitleText(), QString("La la la"));
+        player.command({"set", "sub-visibility", "no"});
+        QTRY_COMPARE(player.subtitleText(), QString());
+
+        // From song to song it never stops being music.
+        QSignalSpy changed(&music, &Music::changed);
+        bool stopped = false;
+        connect(&music, &Music::changed, this, [&] { stopped |= !music.active(); });
+        QVERIFY(loadPaused(player, beside));
+        QTRY_COMPARE(music.title(), QString("Other"));
+        QTRY_COMPARE(picture().size(), QSize(400, 200));
+        QVERIFY(picture().pixelColor(5, 5).blue() > 200);
+        QCOMPARE(music.artist(), QString());
+
+        QVERIFY(loadPaused(player, plain));
+        QTRY_COMPARE(music.title(), QString("03. No tags"));
+        QTRY_VERIFY(music.cover().isEmpty());
+        QVERIFY(!stopped);
+
+        // A video isn't, though it has sound; nor is an empty window.
+        QVERIFY(loadPaused(player, video));
+        QTRY_VERIFY(!music.active());
+        QVERIFY(loadPaused(player, plain));
+        QTRY_VERIFY(music.active());
+        player.stop();
+        QTRY_VERIFY(!music.active());
+    }
+
+    void sleepTimerPauses()
+    {
+        QTemporaryDir dir;
+        Player player(Player::Output::None);
+        player.setSleepMinute(1500);
+        QSignalSpy osd(&player, &Player::osd);
+        const auto said = [&](const QString &kind) {
+            return std::any_of(osd.begin(), osd.end(), [&](const auto &row) { return row.first().toString() == kind; });
+        };
+        QVERIFY(loadPaused(player, makeClip(dir.filePath("clip.mkv"), 30)));
+        player.command({"set", "pause", "no"});
+        QTRY_VERIFY(!player.paused());
+        player.setSleepTimer(2);
+        QCOMPARE(player.sleepLeft(), 2);
+        QTRY_COMPARE(player.sleepLeft(), 1);
+        QVERIFY(said("sleep-soon"));
+        QVERIFY(!player.paused());
+        QTRY_VERIFY_WITH_TIMEOUT(player.paused(), 6000);
+        QCOMPARE(player.sleepTimer(), 0);
+        QVERIFY(said("sleep-done"));
+
+        // The key goes through the times and back to off.
+        QList<int> times;
+        for (int i = 0; i < 6; ++i) {
+            player.cycleSleepTimer();
+            times.append(player.sleepTimer());
+        }
+        QCOMPARE(times, (QList<int>{15, 30, 60, 90, -1, 0}));
+        // From one the key doesn't have, on to the next longer.
+        player.setSleepTimer(45);
+        player.cycleSleepTimer();
+        QCOMPARE(player.sleepTimer(), 60);
+        // Turned off, it never pauses.
+        player.setSleepTimer(1);
+        player.setSleepTimer(0);
+        player.command({"set", "pause", "no"});
+        QTest::qWait(2500);
+        QVERIFY(!player.paused());
+    }
+
+    void sleepTimerStopsAtTheEnd_data()
+    {
+        QTest::addColumn<bool>("hold");
+        QTest::newRow("holding the last frame") << true;
+        QTest::newRow("closing at the end") << false;
+    }
+
+    // Stops at the end of this file with more to come, and playing on goes
+    // to the next, whose end is an ordinary one again.
+    void sleepTimerStopsAtTheEnd()
+    {
+        QFETCH(bool, hold);
+        QTemporaryDir dir;
+        const QString first = makeClip(dir.filePath("1.mkv")), second = makeClip(dir.filePath("2.mkv"));
+        const QString third = makeClip(dir.filePath("3.mkv"));
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        player.setHoldAtEnd(hold);
+        player.openPaths({first, second, third});
+        QTRY_VERIFY(player.duration() > 0);
+        QTRY_COMPARE(player.playlistCount(), 3);
+        // A repeating file has no end.
+        player.command({"set", "loop-file", "inf"});
+        QTRY_COMPARE(player.repeatMode(), QString("file"));
+        player.setSleepTimer(-1);
+        QTRY_VERIFY_WITH_TIMEOUT(player.paused(), 10000);
+        QCOMPARE(player.sleepTimer(), 0);
+        QTest::qWait(700);
+        QCOMPARE(player.playlistPosition(), 0);
+        QVERIFY(player.paused());
+        QCOMPARE(player.path(), first);
+
+        player.togglePause();
+        QTRY_COMPARE(player.playlistPosition(), 1);
+        QTRY_VERIFY(!player.paused());
+        QTRY_COMPARE_WITH_TIMEOUT(player.playlistPosition(), 2, 10000);
+        QCOMPARE(player.get("keep-open").toString() == "always", false);
+    }
+
+    // Closing the player right away still leaves a whole clip.
+    void clipsOutliveThePlayer()
+    {
+        QTemporaryDir dir;
+        const QString path = makeClip(dir.filePath("clip.mkv"), 20);
+        qputenv("OMARCHY_SCREENRECORD_DIR", dir.filePath("clips").toUtf8());
+        const auto cleanup = qScopeGuard([] { qunsetenv("OMARCHY_SCREENRECORD_DIR"); });
+        {
+            Player player(Player::Output::None);
+            QVERIFY(loadPaused(player, path));
+            player.command({"set", "ab-loop-a", "2"});
+            player.command({"set", "ab-loop-b", "18"});
+            QTRY_COMPARE(player.loopEnd(), 18.0);
+            player.saveClip();
+        }
+        QCOMPARE(QDir(dir.filePath("clips")).entryList(QDir::Files | QDir::Hidden), QStringList{"clip 00.00.02-00.00.18.mkv"});
     }
 
     // Q, as in the Windows players: colour controls off, and back again.
@@ -786,6 +1280,97 @@ private slots:
         QCOMPARE(osd.last().first().toString(), QString("chapter-none"));
     }
 
+    void subtitlesSyncByEar()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("clip.mkv"), 60);
+        write(dir.filePath("clip.srt"), "1\n00:00:05,000 --> 00:00:07,000\nOne\n");
+        write(dir.filePath("clip.en.srt"), "1\n00:00:05,000 --> 00:00:07,000\nTwo\n");
+        const QString other = makeClip(dir.filePath("other.mkv"), 20);
+        write(dir.filePath("other.srt"), "1\n00:00:05,000 --> 00:00:07,000\nThree\n");
+        Player player(Player::Output::None);
+        QVERIFY(loadPaused(player, clip));
+        QTRY_VERIFY(player.get("sid").toInt() > 0);
+        const auto delay = [&] { return player.get("sub-delay").toDouble(); };
+        const auto press = [&](double at, bool heard) {
+            player.command({"set", "pause", "yes"}); // opening a file plays it
+            player.seekTo(at, true);
+            if (!QTest::qWaitFor([&] { return qAbs(player.get("time-pos").toDouble() - at) < 0.03; }, 5000))
+                return QString("no seek");
+            QSignalSpy osd(&player, &Player::osd);
+            player.markSubtitle(heard);
+            if (!QTest::qWaitFor([&] { return !osd.isEmpty(); }, 5000))
+                return QString("nothing");
+            return osd.last().first().toString();
+        };
+        // Heard after it was seen: the subtitles are early, so they wait.
+        QCOMPARE(press(8, false), "sub-seen");
+        QCOMPARE(press(10, true), "sub-delay");
+        QVERIFY(qAbs(delay() - 2) < 0.06);
+        // The other order, on top of the delay that's there.
+        QCOMPARE(press(12, true), "sub-heard");
+        QCOMPARE(press(15.2, false), "sub-delay");
+        QVERIFY(qAbs(delay() + 1.2) < 0.06);
+        // The same key again moves its mark.
+        player.command({"set", "sub-delay", "0"});
+        QTRY_COMPARE(delay(), 0.0);
+        QCOMPARE(press(10, true), "sub-heard");
+        QCOMPARE(press(20, true), "sub-heard");
+        QCOMPARE(press(21, false), "sub-delay");
+        QVERIFY(qAbs(delay() + 1) < 0.06);
+        // A delay changed between the two still counts from the line itself.
+        player.command({"set", "sub-delay", "0"});
+        QTRY_COMPARE(delay(), 0.0);
+        QCOMPARE(press(10, false), "sub-seen");
+        player.command({"set", "sub-delay", "0.5"});
+        QTRY_COMPARE(delay(), 0.5);
+        QCOMPARE(press(13, true), "sub-delay");
+        QVERIFY(qAbs(delay() - 3) < 0.06);
+        // Too far apart to be one line: the second starts over.
+        QCOMPARE(press(5, true), "sub-heard");
+        QCOMPARE(press(45, false), "sub-seen");
+        QVERIFY(qAbs(delay() - 3) < 0.06);
+        // What was seen on one track says nothing about another.
+        const int first = player.get("sid").toInt();
+        player.command({"set", "sid", first == 1 ? 2 : 1});
+        QTRY_VERIFY(player.get("sid").toInt() != first);
+        QCOMPARE(press(46, true), "sub-heard");
+        QVERIFY(qAbs(delay() - 3) < 0.06);
+        // Nor does one file about the next.
+        QVERIFY(loadPaused(player, other));
+        QTRY_VERIFY(player.get("sid").toInt() > 0);
+        QCOMPARE(press(10, false), "sub-seen");
+        player.command({"set", "sid", "no"});
+        QTRY_VERIFY(!player.get("sid").toInt());
+        QCOMPARE(press(11, true), "sub-sync-none");
+    }
+    void chaptersAreListed()
+    {
+        QTemporaryDir dir;
+        const QString plain = makeClip(dir.filePath("plain.mkv"), 6), clip = dir.filePath("chapters.mkv");
+        write(dir.filePath("chapters.txt"), ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=2\ntitle=Opening\n"
+                                            "[CHAPTER]\nTIMEBASE=1/1\nSTART=2\nEND=4\n[CHAPTER]\nTIMEBASE=1/1\nSTART=4\nEND=6\ntitle=End\n");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-i", plain, "-i", dir.filePath("chapters.txt"),
+                                              "-map_metadata", "1", "-map", "0", "-c", "copy", clip}), 0);
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        QVERIFY(player.chapters().isEmpty());
+        QVERIFY(loadPaused(player, clip));
+        QTRY_COMPARE(player.chapters().size(), 3);
+        QCOMPARE(player.chapters().first().toMap().value("title").toString(), QString("Opening"));
+        QCOMPARE(player.chapters().at(1).toMap().value("title").toString(), QString());
+        QCOMPARE(player.chapters().last().toMap().value("time").toDouble(), 4.0);
+        QTRY_COMPARE(player.chapter(), 0);
+        player.command({"set", "chapter", 2}, "chapter");
+        QTRY_COMPARE(player.chapter(), 2);
+        QTRY_VERIFY(qAbs(player.position() - 4) < 0.3);
+
+        // The next file's chapters, or none, take their place.
+        QVERIFY(loadPaused(player, plain));
+        QTRY_VERIFY(player.chapters().isEmpty());
+        QTRY_COMPARE(player.chapter(), -1);
+    }
+
     void audioSyncMoves()
     {
         QTemporaryDir dir;
@@ -796,6 +1381,7 @@ private slots:
         actions.trigger("audio-later");
         actions.trigger("audio-later");
         QTRY_VERIFY(qAbs(player.get("audio-delay").toDouble() - 0.1) < 0.001);
+        QTRY_VERIFY(qAbs(player.audioDelay() - 0.1) < 0.001);
         actions.trigger("audio-sync-reset");
         QTRY_COMPARE(player.get("audio-delay").toDouble(), 0.0);
         actions.trigger("sub-up");
@@ -837,8 +1423,12 @@ private slots:
             QVERIFY2(QTest::qWaitFor([&] { return !osd.isEmpty(); }, 5000), qPrintable(spec.id + " said nothing"));
             const QString kind = osd.last().first().toString().section(':', 0, 0);
             QStringList expected{spec.osd};
+            // The clip has no subtitles to sync.
+            if (spec.id == "sub-heard" || spec.id == "sub-seen") expected = {"sub-sync-none"};
             if (spec.id == "repeat") expected = {"repeat"};
             if (spec.id.startsWith("loop-")) expected = {"ab-loop"};
+            if (spec.id == "sleep-timer") expected = {"sleep-timer"};
+            if (spec.id == "save-clip") expected = {"clip-none"};
             if (spec.id == "screenshot") expected = {"screenshot"};
             if (spec.id == "copy-frame") expected = {"screenshot-copy"};
             if (spec.id == "picture-reset") expected = {"picture-reset", "picture-back"};

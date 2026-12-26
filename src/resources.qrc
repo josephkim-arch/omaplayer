@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file alias="BarButton.qml">BarButton.qml</file>
+        <file alias="Buffering.qml">Buffering.qml</file>
         <file alias="ChoiceGroup.qml">ChoiceGroup.qml</file>
         <file alias="ControlBar.qml">ControlBar.qml</file>
         <file alias="IdleScreen.qml">IdleScreen.qml</file>
@@ -15,6 +16,8 @@
         <file alias="Osd.qml">Osd.qml</file>
         <file alias="PlaybackInfo.qml">PlaybackInfo.qml</file>
         <file alias="PlaylistPanel.qml">PlaylistPanel.qml</file>
+        <file alias="RecentFile.qml">RecentFile.qml</file>
+        <file alias="MusicView.qml">MusicView.qml</file>
         <file alias="SeekBar.qml">SeekBar.qml</file>
         <file alias="SettingField.qml">SettingField.qml</file>
         <file alias="SettingMenu.qml">SettingMenu.qml</file>
@@ -37,6 +40,7 @@
         <file alias="icons/keyboard.svg">icons/keyboard.svg</file>
         <file alias="icons/language.svg">icons/language.svg</file>
         <file alias="icons/menu.svg">icons/menu.svg</file>
+        <file alias="icons/music.svg">icons/music.svg</file>
         <file alias="icons/next.svg">icons/next.svg</file>
         <file alias="icons/open.svg">icons/open.svg</file>
         <file alias="icons/pause.svg">icons/pause.svg</file>

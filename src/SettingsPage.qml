@@ -77,6 +77,8 @@ Popup {
                               description: qsTr("A file reopens at the moment you stopped watching it.") },
                             { key: "playback/folderPlaylist", type: "switch", label: qsTr("Play the whole folder"),
                               description: qsTr("Opening one file queues the videos and music beside it.") },
+                            { key: "playback/recent", type: "switch", label: qsTr("Recent files"),
+                              description: qsTr("The start screen lists what you played last.") },
                             { key: "playback/atEnd", type: "choice", label: qsTr("When the last file ends"),
                               description: qsTr("With Repeat on, from the playlist or the right-click menu, it loops instead."),
                               options: [{ value: "hold", label: qsTr("Hold the frame") }, { value: "clear", label: qsTr("Start screen") },
@@ -246,6 +248,8 @@ Popup {
                         rows: [
                             { key: "interface/startFullscreen", type: "switch", label: qsTr("Start in fullscreen"),
                               description: qsTr("Opening a file fills the screen. Esc goes back to the window.") },
+                            { key: "video/thumbnails", type: "switch", label: qsTr("Timeline previews"),
+                              description: qsTr("Pointing at the timeline shows the picture there. Not for streams.") },
                             { key: "video/keepAwake", type: "switch", label: qsTr("Keep the screen awake"),
                               description: qsTr("The screen doesn't dim or turn off while a video plays.") },
                         ]

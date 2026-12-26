@@ -1,5 +1,9 @@
 #include "player.h"
 
+#include "clipsaver.h"
+
+#include <cmath>
+
 #include <QClipboard>
 #include <QCollator>
 #include <QDateTime>
@@ -43,6 +47,19 @@ enum Observed : quint64 {
     Playlist,
     Repeat,
     RepeatFile,
+    AudioDelay,
+    LoopStart,
+    LoopEnd,
+    AtEnd,
+    SubtitleText,
+    SubtitlesShown,
+    Network,
+    CacheTime,
+    Starved,
+    Seeking,
+    BufferingPercent,
+    Chapters,
+    Chapter,
 };
 
 QVariant fromNode(const mpv_node &node) {
@@ -199,10 +216,26 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     mpv_observe_property(m_mpv, Playlist, "playlist", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, Repeat, "loop-playlist", MPV_FORMAT_STRING);
     mpv_observe_property(m_mpv, RepeatFile, "loop-file", MPV_FORMAT_STRING);
+    mpv_observe_property(m_mpv, AudioDelay, "audio-delay", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, LoopStart, "ab-loop-a", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, LoopEnd, "ab-loop-b", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, AtEnd, "eof-reached", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, SubtitleText, "sub-text", MPV_FORMAT_STRING);
+    mpv_observe_property(m_mpv, SubtitlesShown, "sub-visibility", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, Network, "demuxer-via-network", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, CacheTime, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, Starved, "paused-for-cache", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, Seeking, "seeking", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, BufferingPercent, "cache-buffering-state", MPV_FORMAT_INT64);
+    mpv_observe_property(m_mpv, Chapters, "chapter-list", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, Chapter, "chapter", MPV_FORMAT_INT64);
 
     // OMAPLAYER_MPV_LOG=v (or debug, trace) shows mpv's own log, timestamped.
     const QByteArray logLevel = qgetenv("OMAPLAYER_MPV_LOG");
     mpv_request_log_messages(m_mpv, logLevel.isEmpty() ? "error" : logLevel.constData());
+
+    m_sleepTick.setInterval(1000);
+    connect(&m_sleepTick, &QTimer::timeout, this, &Player::updateSleep);
 
     // mpv calls this from its own threads; events are drained on ours.
     mpv_set_wakeup_callback(m_mpv, [](void *context) {
@@ -269,10 +302,23 @@ void Player::handleEvent(const mpv_event &event) {
     case MPV_EVENT_START_FILE: {
         qCInfo(lcTiming, "start file at %lld", QDateTime::currentMSecsSinceEpoch());
         m_endedAtEof = false;
+        m_loaded = false;
+        m_lastPosition = m_lastDuration = 0;
         m_secondChosen = false;
         m_subtitleQueue.clear();
         m_announceSubtitle = false;
-        const QString path = get("path").toString();
+        m_heardAt = m_seenAt = -1;
+        m_sleptAtEnd = false;
+        applyKeepOpen();
+        QString path = get("path").toString();
+        // A file that fails at once is gone before it can be asked about, but
+        // its place in the playlist still names it for the error.
+        if (path.isEmpty()) {
+            const auto id = static_cast<mpv_event_start_file *>(event.data)->playlist_entry_id;
+            for (const auto &item : get("playlist").toList())
+                if (item.toMap().value("id").toLongLong() == id)
+                    path = item.toMap().value("filename").toString();
+        }
         if (!path.isEmpty() && path != m_path) {
             m_path = path;
             emit pathChanged();
@@ -282,6 +328,7 @@ void Player::handleEvent(const mpv_event &event) {
     case MPV_EVENT_FILE_LOADED:
         qCInfo(lcTiming, "file loaded at %lld", QDateTime::currentMSecsSinceEpoch());
         setOpening(false);
+        m_loaded = true;
         // Back on the file that was playing, the error stays up to say why.
         if (!m_restoring)
             clearError();
@@ -326,6 +373,12 @@ void Player::handleEvent(const mpv_event &event) {
             // Watched to the end, so next time it starts from the top.
             sendCommand({"delete-watch-later-config", m_path.toUtf8()});
             m_endedAtEof = true;
+        }
+        if (m_loaded) {
+            m_loaded = false;
+            const bool done = end->reason == MPV_END_FILE_REASON_EOF
+                              || (m_lastDuration > 0 && m_lastPosition > m_lastDuration - 5);
+            emit fileLeft(m_path, done ? 0 : m_lastPosition, m_lastDuration);
         }
         break;
     }
@@ -387,8 +440,16 @@ void Player::handleProperty(quint64 id, const QVariant &value) {
         if (!value.toString().isEmpty())
             update(m_path, value.toString(), &Player::pathChanged);
         break;
-    case TimePos: update(m_position, value.toDouble(), &Player::positionChanged); break;
-    case Duration: update(m_duration, value.toDouble(), &Player::durationChanged); break;
+    case TimePos:
+        if (value.isValid())
+            m_lastPosition = value.toDouble();
+        update(m_position, value.toDouble(), &Player::positionChanged);
+        break;
+    case Duration:
+        if (value.isValid())
+            m_lastDuration = value.toDouble();
+        update(m_duration, value.toDouble(), &Player::durationChanged);
+        break;
     case Seekable: update(m_seekable, value.toBool(), &Player::seekableChanged); break;
     case Volume: update(m_volume, value.toDouble(), &Player::volumeChanged); break;
     case Mute: update(m_muted, value.toBool(), &Player::mutedChanged); break;
@@ -405,8 +466,54 @@ void Player::handleProperty(quint64 id, const QVariant &value) {
     case Playlist: update(m_playlist, value.toList(), &Player::playlistChanged); break;
     case Repeat: update(m_loopPlaylist, looping(value), &Player::repeatChanged); break;
     case RepeatFile: update(m_loopFile, looping(value), &Player::repeatChanged); break;
+    case Chapters: {
+        QVariantList chapters = value.toList();
+        for (auto &item : chapters) {
+            QVariantMap chapter = item.toMap();
+            // What mpv calls a chapter without a name.
+            if (chapter.value("title") == "(unnamed)")
+                chapter.insert("title", QString());
+            item = chapter;
+        }
+        update(m_chapters, chapters, &Player::chaptersChanged);
+        break;
+    }
+    case Chapter: update(m_chapter, value.isValid() ? value.toInt() : -1, &Player::chapterChanged); break;
+    case AudioDelay: update(m_audioDelay, value.toDouble(), &Player::audioDelayChanged); break;
+    // A time once set; "no" otherwise.
+    case LoopStart: update(m_loopStart, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
+    case LoopEnd: update(m_loopEnd, value.typeId() == QMetaType::Double ? value.toDouble() : -1.0, &Player::loopChanged); break;
+    case SubtitleText: update(m_subtitleText, value.toString(), &Player::subtitleTextChanged); break;
+    case SubtitlesShown: update(m_subtitlesShown, value.toBool(), &Player::subtitleTextChanged); break;
+    case AtEnd:
+        if (value.toBool() && m_sleepTimer < 0) {
+            m_sleptAtEnd = true;
+            sleepNow();
+        }
+        break;
+    case Network:
+        m_network = value.toBool();
+        updateBuffered();
+        break;
+    case CacheTime:
+        m_cacheTime = value.toDouble();
+        updateBuffered();
+        break;
+    case Starved: update(m_starved, value.toBool(), &Player::bufferingChanged); break;
+    case Seeking: update(m_seeking, value.toBool(), &Player::bufferingChanged); break;
+    case BufferingPercent: update(m_bufferingPercent, value.toInt(), &Player::bufferingChanged); break;
     default: break;
     }
+}
+
+// mpv reports the cache many times a second. Half a second is less than a
+// pixel of most timelines, so smaller steps aren't worth a redraw.
+void Player::updateBuffered() {
+    const double next = m_network ? m_cacheTime : 0;
+    if (next == m_buffered || (next > 0 && qAbs(next - m_buffered) < 0.5))
+        return;
+    m_buffered = next;
+    emit bufferedChanged();
 }
 
 // Re-reads what an action changed right away, so its message never shows the
@@ -420,6 +527,7 @@ void Player::refresh(const QString &kind) {
         {"mute", {Mute, "mute"}},
         {"speed", {Speed, "speed"}},
         {"sub-delay", {SubDelay, "sub-delay"}},
+        {"audio-delay", {AudioDelay, "audio-delay"}},
         {"audio", {Tracks, "track-list"}},
         {"subtitle", {Tracks, "track-list"}},
         {"playlist", {PlaylistPos, "playlist-pos"}},
@@ -720,8 +828,26 @@ void Player::playIndex(int index) {
 }
 
 void Player::removeIndex(int index) {
-    if (index >= 0 && index < m_playlistCount)
-        sendCommand({"playlist-remove", QByteArray::number(index)});
+    if (index < 0 || index >= m_playlistCount)
+        return;
+    if (index < m_stoppedAt)
+        --m_stoppedAt;
+    sendCommand({"playlist-remove", QByteArray::number(index)});
+}
+
+void Player::moveIndex(int from, int to) {
+    if (from < 0 || from >= m_playlistCount || to < 0 || to >= m_playlistCount || from == to)
+        return;
+    // Play after Stop goes back to the same file, wherever it is now.
+    if (m_stoppedAt == from)
+        m_stoppedAt = to;
+    else if (from < m_stoppedAt && to >= m_stoppedAt)
+        --m_stoppedAt;
+    else if (from > m_stoppedAt && m_stoppedAt >= to)
+        ++m_stoppedAt;
+    // mpv puts it before the entry that's at the second index now, so moving
+    // down aims one further; past the last entry is the end.
+    sendCommand({"playlist-move", QByteArray::number(from), QByteArray::number(to > from ? to + 1 : to)});
 }
 
 void Player::togglePause() {
@@ -733,6 +859,12 @@ void Player::togglePause() {
             m_stoppedAt = -1;
         }
         return;
+    }
+    // Playing on from where the sleep timer stopped at the end of a file goes
+    // to the next one, as it would have.
+    if (m_sleptAtEnd) {
+        m_sleptAtEnd = false;
+        applyKeepOpen();
     }
     command({"cycle", "pause"}, "pause");
 }
@@ -783,6 +915,80 @@ void Player::clearError() {
     reportError({});
 }
 
+void Player::setHoldAtEnd(bool hold) {
+    m_holdAtEnd = hold;
+    applyKeepOpen();
+}
+
+// "always" stops at the end of every file, not just the last. It has to stay
+// that way until playback goes on: mpv moves to the next file the moment it's
+// taken back.
+void Player::applyKeepOpen() {
+    const char *mode = m_sleepTimer < 0 || m_sleptAtEnd ? "always" : m_holdAtEnd ? "yes" : "no";
+    if (m_keepOpen == mode)
+        return;
+    m_keepOpen = mode;
+    set("keep-open", QString(mode));
+}
+
+void Player::setSleepTimer(int minutes) {
+    m_sleepTimer = qMax(-1, minutes);
+    m_sleepLeft = qMax(0, minutes);
+    if (minutes > 0) {
+        m_sleepAt.setRemainingTime(qint64(minutes) * m_sleepMinute);
+        m_sleepTick.start();
+    } else {
+        m_sleepTick.stop();
+    }
+    // A file that repeats has no end to stop at.
+    if (minutes < 0) {
+        if (m_loopFile)
+            set("loop-file", "no");
+        if (m_loopStart >= 0 || m_loopEnd >= 0) {
+            set("ab-loop-a", "no");
+            set("ab-loop-b", "no");
+        }
+    }
+    applyKeepOpen();
+    emit sleepChanged();
+    emit osd("sleep-timer");
+}
+
+void Player::cycleSleepTimer() {
+    if (m_sleepTimer < 0)
+        return setSleepTimer(0);
+    for (int minutes : {15, 30, 60, 90})
+        if (m_sleepTimer < minutes)
+            return setSleepTimer(minutes);
+    setSleepTimer(-1);
+}
+
+void Player::updateSleep() {
+    const qint64 left = m_sleepAt.remainingTime();
+    if (left <= 0) {
+        sleepNow();
+        return;
+    }
+    const int minutes = int((left + m_sleepMinute - 1) / m_sleepMinute);
+    if (minutes == m_sleepLeft)
+        return;
+    m_sleepLeft = minutes;
+    emit sleepChanged();
+    // Time to ask for more, for anyone still watching.
+    if (minutes == 1 && !m_idle && !m_paused)
+        emit osd("sleep-soon");
+}
+
+void Player::sleepNow() {
+    m_sleepTick.stop();
+    m_sleepTimer = m_sleepLeft = 0;
+    emit sleepChanged();
+    if (m_idle || (m_paused && !m_sleptAtEnd))
+        return;
+    set("pause", true);
+    emit osd("sleep-done");
+}
+
 void Player::cycleRepeat() {
     if (m_loopFile) {
         set("loop-file", "no");
@@ -792,6 +998,36 @@ void Player::cycleRepeat() {
     } else {
         command({"set", "loop-file", "inf"}, "repeat");
     }
+}
+
+void Player::markSubtitle(bool heard) {
+    if (m_idle)
+        return;
+    const QVariant track = get("sid");
+    if (!track.toInt()) {
+        emit osd("sub-sync-none");
+        return;
+    }
+    const double now = get("time-pos").toDouble();
+    if (heard) {
+        m_heardAt = now;
+    } else {
+        m_seenAt = now;
+        m_seenDelay = get("sub-delay").toDouble();
+        m_seenTrack = track;
+    }
+    // The two are one line only when they're close together and the track is
+    // still the one that was seen. Otherwise this press starts over.
+    constexpr double sameLine = 30;
+    if (m_heardAt < 0 || m_seenAt < 0 || m_seenTrack != track || qAbs(m_heardAt - m_seenAt) > sameLine) {
+        (heard ? m_seenAt : m_heardAt) = -1;
+        emit osd(heard ? "sub-heard" : "sub-seen");
+        return;
+    }
+    // Both are key presses, so the time it takes to react cancels out.
+    const double delay = std::round((m_seenDelay + m_heardAt - m_seenAt) * 10) / 10;
+    m_heardAt = m_seenAt = -1;
+    command({"set", "sub-delay", delay}, "sub-delay");
 }
 
 void Player::setLoopPoint(const QString &which) {
@@ -829,6 +1065,62 @@ void Player::setScreenshotOptions(const QString &folder, bool subtitles, const Q
     m_screenshotFormat = format;
 }
 
+// "Movie 01.02.03", named after the file and the moment, or
+// "Movie 01.02.03-01.02.10" for a range.
+QString Player::momentName(double from, double to) {
+    QString name = m_path.contains("://") ? m_title : QFileInfo(m_path).completeBaseName();
+    name.replace('/', '-');
+    const auto stamp = [](double time) {
+        const int seconds = int(time);
+        return QString("%1.%2.%3").arg(seconds / 3600, 2, 10, QChar('0'))
+            .arg(seconds / 60 % 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0'));
+    };
+    return name + " " + stamp(from) + (to >= 0 ? "-" + stamp(to) : QString());
+}
+
+void Player::saveClip() {
+    if (m_idle || !m_mpv)
+        return;
+    if (m_clipSaver && m_clipSaver->busy()) {
+        emit osd("clip-saving");
+        return;
+    }
+    const QVariant a = get("ab-loop-a"), b = get("ab-loop-b");
+    if (a.typeId() != QMetaType::Double || b.typeId() != QMetaType::Double) {
+        emit osd("clip-none");
+        return;
+    }
+    const QFileInfo source(m_path);
+    if (m_path.contains("://") || !source.isFile()) {
+        emit osd("clip-stream");
+        return;
+    }
+    QString folder = ClipSaver::folder();
+    if (folder.startsWith("~/"))
+        folder = QDir::home().filePath(folder.mid(2));
+    if (!QDir().mkpath(folder)) {
+        emit osd("clip-failed");
+        return;
+    }
+    if (!m_clipSaver) {
+        m_clipSaver = new ClipSaver(this);
+        connect(m_clipSaver, &ClipSaver::finished, this, [this](const QString &path) {
+            m_lastClip = path;
+            emit osd(path.isEmpty() ? "clip-failed" : "clip-saved");
+        });
+    }
+    ClipSaver::Clip clip;
+    clip.source = source.absoluteFilePath();
+    clip.start = qMin(a.toDouble(), b.toDouble());
+    clip.end = qMax(a.toDouble(), b.toDouble());
+    clip.target = QDir(folder).filePath(momentName(clip.start, clip.end));
+    clip.mpeg = get("file-format").toString().startsWith("mpeg");
+    clip.mpegStart = get("demuxer-start-time").toDouble();
+    // Said first: a short clip is done almost at once.
+    emit osd("clip-saving");
+    m_clipSaver->save(clip);
+}
+
 void Player::screenshot(bool toClipboard) {
     if (m_idle || !m_mpv)
         return;
@@ -845,13 +1137,7 @@ void Player::screenshot(bool toClipboard) {
             emit osd("screenshot-failed");
             return;
         }
-        // "Movie 01.02.03.png", named after the file and the moment.
-        QString name = m_path.contains("://") ? m_title : QFileInfo(m_path).completeBaseName();
-        name.replace('/', '-');
-        const int seconds = int(get("time-pos").toDouble());
-        const QString stamp = QString("%1.%2.%3").arg(seconds / 3600, 2, 10, QChar('0'))
-                                  .arg(seconds / 60 % 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0'));
-        const QString base = QDir(folder).filePath(name + " " + stamp);
+        const QString base = QDir(folder).filePath(momentName(get("time-pos").toDouble()));
         path = base + "." + m_screenshotFormat;
         for (int n = 2; QFileInfo::exists(path); ++n)
             path = QString("%1 (%2).%3").arg(base).arg(n).arg(m_screenshotFormat);

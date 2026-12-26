@@ -32,8 +32,10 @@ had, doesn't run here.
 - **Your hands already know it.** PotPlayer's keys, the right-click master menu,
   the docked bar, Tab for info, and the wheel for volume. The Linux classics
   (`Ctrl+,`, `Ctrl+Q`, `F11`) work too, and every key can be rebound.
-- **The PotPlayer toolbox, minus the bloat.** A-B repeat, go to time,
-  screenshots, brightness and contrast on the keyboard, audio sync, chapters,
+- **Music looks like music.** A song shows its cover, title, artist, and album,
+  with lyrics when there's an `.lrc` file beside it.
+- **The PotPlayer toolbox, minus the bloat.** A-B repeat, clips,
+  go to time, screenshots, brightness and contrast on the keyboard, audio sync, chapters,
   a second subtitle for learning languages, and one window for every file you
   open. No skins, no ads, no add-on store.
 - **Your theme is the skin.** Every color comes from your Omarchy theme, and it
@@ -110,6 +112,8 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 | `Backspace` · `Ctrl+Backspace` · `Shift+Backspace` | To the start · middle · 30 s before the end |
 | `G` / `Ctrl+G` | Go to a time |
 | `[` `]` · `\` | A-B repeat: start, end · off |
+| `Ctrl+T` | Sleep timer: 15 to 90 minutes, or the end of the file |
+| `Ctrl+S` | Save the A-B range as a clip in your Videos folder, without re-encoding |
 | `PgUp` `PgDn` · `Ctrl+PgUp` `Ctrl+PgDn` | Previous / next file · chapter |
 | `D` `F` · `X` `C` `Z` | Frame back / forward · slower / faster / normal speed |
 | `↑` `↓` · `M` · `A` | Volume · mute · next audio track |
@@ -117,21 +121,23 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 | `L` · `Alt+H` | Next subtitle · show or hide |
 | `Home` `End` · `Ctrl+Home` | Previous / next subtitle line · replay this one |
 | `,` `.` · `/` | Subtitles earlier / later · reset sync |
+| `H` · `S` | Sync by ear: press one when you hear a line, the other when you see it |
 | `Alt+↑` `Alt+↓` · `Alt+PgUp` `Alt+PgDn` | Subtitles up / down · bigger / smaller |
 | `W` `E` · `R` `T` · `Y` `U` · `I` `O` · `Q` | Brightness · contrast · saturation · hue · all off / back |
 | `Ctrl+Enter` · `Ctrl+F6` · `Ctrl+Z` | Fill the screen · next aspect ratio · mirror |
 | `Ctrl+E` / `K` · `Ctrl+C` | Save a screenshot · copy the frame |
 | `Enter` / `Alt+Enter` / `F11` · `Esc` | Fullscreen · leave it |
 | `Tab` · `P` | Playback info · picture in picture |
-| `F6` / `Ctrl+L` | Playlist |
+| `F6` / `Ctrl+L` · `Ctrl+F` | Playlist · find in it |
 | `F5` / `Ctrl+,` | Settings |
 | `Ctrl+O` · `Ctrl+V` · `Ctrl+Y` | Open a file · open from the clipboard · reopen the last file |
 | `F4` · `Ctrl+Q` | Close the file · quit |
 | `?` | Every shortcut |
 
 Mouse: click to pause, double-click for fullscreen, wheel for volume,
-right-click for the menu (pick a subtitle or audio track, an aspect ratio,
-and every action above), and click the clock to show time remaining.
+right-click for the menu (pick a subtitle or audio track, a chapter, an aspect ratio,
+and every action above), click the clock to show time remaining, and drag a file in the
+playlist to reorder it.
 
 </details>
 

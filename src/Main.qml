@@ -36,12 +36,28 @@ ApplicationWindow {
     property bool playlistVisible: false
     readonly property bool controlsShown: docked || pointerActive || player.paused || player.idle
                                           || controlBar.hovered || menuOpen
+    // Typing in the playlist's box: plain keys go there, and those that no one
+    // types (F6, Ctrl+Q, Alt+Return) still work.
+    readonly property bool typing: playlistLoader.item !== null && playlistLoader.item.typing
     // The menu, the sheets, and the panels load the first time they're asked
     // for, so a launch only builds what the first frame shows.
     readonly property bool menuOpen: menuLoader.item !== null && menuLoader.item.visible
     readonly property bool sheetOpen: sheetLoader.item !== null && sheetLoader.item.visible
     readonly property bool settingsOpen: settingsLoader.item !== null && settingsLoader.item.visible
     readonly property bool goToOpen: goToLoader.item !== null && goToLoader.item.visible
+
+    property bool findAfterMenu: false
+    onMenuOpenChanged: {
+        if (!menuOpen && findAfterMenu) {
+            findAfterMenu = false;
+            Qt.callLater(findInPlaylist);
+        }
+    }
+
+    function findInPlaylist() {
+        if (playlistLoader.item)
+            playlistLoader.item.find();
+    }
 
     function openMenu(source) {
         menuLoader.active = true;
@@ -104,6 +120,14 @@ ApplicationWindow {
             break;
         case "playlist":
             playlistVisible = !playlistVisible;
+            break;
+        case "find-in-playlist":
+            playlistVisible = true;
+            // A menu this was chosen from takes the focus back as it closes.
+            if (menuOpen)
+                findAfterMenu = true;
+            else
+                findInPlaylist();
             break;
         case "settings":
             settingsLoader.active = true;
@@ -199,6 +223,16 @@ ApplicationWindow {
         case "sub-delay":
             osd.show({ icon: "subtitles", label: qsTr("Subtitle sync"), value: qsTr("%1 s").arg(signed(player.subDelay, 1)) });
             break;
+        case "sub-heard":
+        case "sub-seen":
+            var heard = kind === "sub-heard", other = actions.shortcut(heard ? "sub-seen" : "sub-heard");
+            osd.show({ label: heard ? qsTr("Heard") : qsTr("Seen"), duration: 4000,
+                       value: heard ? (other ? qsTr("press %1 when you see the line").arg(other) : qsTr("now mark when you see the line"))
+                                    : (other ? qsTr("press %1 when you hear the line").arg(other) : qsTr("now mark when you hear the line")) });
+            break;
+        case "sub-sync-none":
+            osd.show({ label: qsTr("Subtitle sync"), value: qsTr("No subtitles on") });
+            break;
         case "audio":
             osd.show({ icon: "volume", label: qsTr("Audio"), value: trackName("audio") });
             break;
@@ -229,7 +263,7 @@ ApplicationWindow {
                        value: typeof a !== "number" && typeof b !== "number" ? qsTr("Off") : moment(a) + " – " + moment(b) });
             break;
         case "chapter":
-            var chapters = player.get("chapter-list") || [], at = player.get("chapter");
+            var chapters = player.chapters, at = player.get("chapter");
             var title = at >= 0 && at < chapters.length ? chapters[at].title : "";
             osd.show({ label: qsTr("Chapter"), value: (at + 1) + " / " + chapters.length + (title ? "  ·  " + title : "") });
             break;
@@ -287,6 +321,36 @@ ApplicationWindow {
             break;
         case "screenshot-failed":
             osd.show({ icon: "video", label: qsTr("Screenshot"), value: qsTr("Couldn't save it") });
+            break;
+        case "sleep-timer":
+            osd.show({ label: qsTr("Sleep timer"), duration: 2500,
+                       value: player.sleepTimer < 0 ? qsTr("End of this file")
+                            : player.sleepTimer > 0 ? qsTr("%1 minutes").arg(player.sleepTimer) : qsTr("Off") });
+            break;
+        case "sleep-soon":
+            osd.show({ label: qsTr("Sleep timer"), value: qsTr("pausing in a minute"), duration: 4000 });
+            break;
+        case "sleep-done":
+            osd.show({ label: qsTr("Sleep timer"), value: qsTr("Paused"), duration: 4000 });
+            break;
+        case "clip-saving":
+            osd.show({ value: qsTr("Saving the clip…"), duration: 60000 });
+            break;
+        case "clip-saved":
+            var clip = player.lastClip();
+            osd.show({ label: qsTr("Saved"), value: clip.substring(clip.lastIndexOf("/") + 1), duration: 2500 });
+            break;
+        case "clip-none":
+            var from = actions.shortcut("loop-start"), to = actions.shortcut("loop-end");
+            osd.show({ label: qsTr("Clip"), duration: 4000,
+                       value: from && to ? qsTr("press %1 to start it, %2 to end it").arg(from).arg(to)
+                                         : qsTr("set where A-B repeat starts and ends") });
+            break;
+        case "clip-stream":
+            osd.show({ label: qsTr("Clip"), value: qsTr("Not for streams") });
+            break;
+        case "clip-failed":
+            osd.show({ label: qsTr("Clip"), value: qsTr("Couldn't save it") });
             break;
         case "aspect":
             var aspect = player.get("video-aspect-override");
@@ -368,7 +432,8 @@ ApplicationWindow {
         model: actions.list
         delegate: Shortcut {
             required property var modelData
-            sequences: modelData.keys
+            sequences: win.typing ? modelData.keys.filter(function (key) { return /^(F\d+|Alt\+.+|Ctrl\+(?![ACVXYZ]$)[A-Z])$/.test(key); })
+                                  : modelData.keys
             context: Qt.ApplicationShortcut
             enabled: !win.menuOpen && !win.settingsOpen && !win.goToOpen
                      && (!win.sheetOpen || modelData.id === "shortcuts" || modelData.id === "quit")
@@ -411,10 +476,15 @@ ApplicationWindow {
             onHeightChanged: sync()
             Component.onCompleted: sync()
 
+            // Under the mouse area, so clicks and the wheel work as on a video.
             Loader {
                 anchors.fill: parent
-                active: player.idle && !player.opening
-                sourceComponent: IdleScreen {}
+                active: music.active
+                sourceComponent: MusicView {}
+            }
+
+            Buffering {
+                anchors.centerIn: parent
             }
         }
 
@@ -427,7 +497,10 @@ ApplicationWindow {
 
             anchors.fill: parent
             hoverEnabled: true
-            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            // A double-click on a recent file opens it with the first press;
+            // the second isn't meant for the picture that takes its place.
+            acceptedButtons: justPicked.running ? Qt.RightButton | Qt.MiddleButton
+                                                : Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             cursorShape: win.pointerActive || player.idle || player.paused ? Qt.ArrowCursor : Qt.BlankCursor
 
             onPositionChanged: (mouse) => {
@@ -442,6 +515,7 @@ ApplicationWindow {
                 }
             }
             onPressed: (mouse) => {
+                root.forceActiveFocus();
                 pressPoint = Qt.point(mouse.x, mouse.y);
                 dragged = false;
                 win.wake();
@@ -481,6 +555,24 @@ ApplicationWindow {
                     wheelDelta -= wheelDelta > 0 ? 120 : -120;
                 }
             }
+        }
+
+        // Over the mouse area, so its recent files can be clicked; everything
+        // else on it lets the mouse through.
+        Loader {
+            anchors.fill: videoArea
+            active: player.idle && !player.opening
+            sourceComponent: IdleScreen {
+                onPicked: (path) => {
+                    justPicked.restart();
+                    player.openPaths([path]);
+                }
+            }
+        }
+
+        Timer {
+            id: justPicked
+            interval: Application.styleHints.mouseDoubleClickInterval
         }
 
         DropArea {

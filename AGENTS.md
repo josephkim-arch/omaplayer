@@ -45,14 +45,17 @@ src/textencoding.{h,cpp} subtitle bytes → text: BOM/UTF-8/UTF-16, then every l
 src/subtitles.{h,cpp}    finds subtitle files beside a video, decodes them to UTF-8 in the cache
 src/sami.{h,cpp}         SMI files: one SRT per language class (KRCC, ENCC, …)
 src/theme.{h,cpp}        Omarchy palette + Hyprland rounding, followed live
+src/clipsaver.{h,cpp}    the A-B range as a file, copied by ffmpeg
+src/music.{h,cpp}        a song's title, artist, album, and cover, for MusicView
+src/thumbnailer.{h,cpp}  the timeline's previews: a second, low-priority mpv on a thread
 src/translator.{h,cpp}   Omarchy language, followed live; catalogs in src/i18n/
 src/portalfilepicker.*   open dialogs through xdg-desktop-portal
 src/mpris.{h,cpp}        MPRIS on the session bus: media keys, playerctl, the Omarchy bar
 src/desktop.{h,cpp}      the window on Hyprland: picture in picture, the noidle tag
 src/Main.qml             the window: layout, shortcuts, mouse, OSD wording
 src/*.qml                one component per file (ControlBar, SeekBar, Osd, IdleScreen,
-                         PlaylistPanel, PlaybackInfo, MasterMenu, ShortcutSheet, SettingsPage,
-                         GoToTime, Card…)
+                         PlaylistPanel, MusicView, PlaybackInfo, MasterMenu, ShortcutSheet, SettingsPage,
+                         GoToTime, Buffering, RecentFile, Card…)
 src/resources.qrc        every QML file, icon, and catalog, compiled in
 tests/                   Qt Test suite, offscreen
 pkgbuild/                PKGBUILD, .desktop, icon
@@ -83,6 +86,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
   the preferred language selected. The detector's tests are the spec: add a
   row to `encodingsAreDetected` for any file that ever decodes wrong.
   `OMAPLAYER_DEBUG_ENCODING=1` prints every candidate's score.
+- **Subtitle sync by ear.** `Player::markSubtitle` keeps where a line was heard
+  and where it was seen; the second of the two sets `sub-delay` to the gap.
+  Marks over 30 s apart, or from another track or file, don't pair.
 - **Language.** `Translator` follows Omarchy's language unless Settings ›
   Language overrides it (`interface/language`); subtitle preferences follow
   whichever is in effect. Catalogs: `src/i18n/<code>.json`, keyed by English.
@@ -92,6 +98,15 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - **One window.** The first instance listens on a local socket
   (`omaplayer-<uid>`); later launches with files hand them over and exit,
   unless Settings › Playback says to open a new window each time.
+- **Recent files.** `Settings` keeps the last ten under `state/recent`, with
+  each one's title, position, and duration in `state/recentDetails` (written on
+  `Player::fileLeft`), and the start screen lists them. mpv's watch-later files
+  do the resuming; these positions are only for show.
+- **Playlist.** Rows are rebuilt whenever mpv reports the playlist, so dragging
+  one belongs to the panel, not the row, and follows mpv's entry `id`. After a
+  drop the rows hold their new places until mpv confirms the move. The box
+  above them narrows the rows, each keeping its place in the playlist (`at`);
+  dragging is off meanwhile, and `Main.qml` leaves plain keys to the box.
 - **Screen awake.** While a video plays, `Desktop::setAwake` tags the window
   `noidle` through hyprctl, which Omarchy's Hyprland rules turn into an idle
   inhibitor. libmpv leaves this to the app, and D-Bus inhibits may be ignored
@@ -111,6 +126,28 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - **Screenshots.** Through libmpv, mpv can't read back a hardware-decoded
   frame, so with hwdec active `Player::screenshot` opens the same moment in a
   short-lived software-only mpv on a thread and takes the picture there.
+- **Clips.** `Player::saveClip` hands the A-B range to `ClipSaver`, which runs
+  ffmpeg with `-c copy` into a hidden file and renames it when it's whole. The
+  source's container is kept, or mkv when that fails. A copy starts on a
+  keyframe: MP4 and MOV hide the lead-in, others show it. MPEG streams have
+  their keyframe looked up with ffprobe first, or the clip opens without video.
+- **Sleep timer.** `Player` counts down and pauses; the pause lets the screen go
+  off. "End of this file" is mpv's `keep-open=always`, put back only when
+  playback goes on (`applyKeepOpen`): taken back at the end, mpv moves to the
+  next file at once.
+- **Music.** With sound and no video but cover art, `MusicView` covers the
+  picture. `Music` takes the cover mpv found: a file beside the song as it is,
+  one inside it through ffmpeg. The last song stays up until the next one's
+  tracks are known. Lyrics are the subtitle track's text, since mpv's own
+  subtitles are underneath. A song doesn't keep the screen awake.
+- **Timeline previews.** `Thumbnailer` starts a second mpv the first time the
+  pointer is on the timeline: software decoding, keyframes only, shrunk in the
+  filter chain, on niced threads so playback comes first. Only the newest
+  moment is asked for, pictures are cached by timeline slot, and the mpv goes
+  20 s after the last request. Local files only.
+  mpv's screenshot conversion cuts HDR off at 100 nits, so for PQ and HLG files
+  (known from the first picture) the filter chain tone maps the shrunk picture
+  itself; if that fails, the file's pictures stay plain.
 - **Corner messages.** `Player::osd(kind)` names what changed; `Main.qml`'s
   `showOsd` words it. Every kind reads mpv's value at that moment with
   `player.get()`, so the message always matches what happened.
@@ -130,6 +167,14 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - Boxes (menus, tooltips, dialogs, the shortcut sheet, the error banner) are
   `Card`s, drawn like Omarchy's own popups: a 2px accent border, a near-solid
   surface, Hyprland's rounding, bold text, no small caps.
+- The right-click menu's boxes are all `SubMenu`s and its rows `MenuEntry`s.
+  The highlight is a plain fill whose corners run parallel to the border's;
+  a row whose submenu is in use fades, so only one row reads as current.
+  `MasterMenu.sections` names the actions that get a dividing line above.
+- A narrow bar drops things in `ControlBar.stepAside`'s order; anything new on
+  the bar gets a place in it. Play, the clock, fullscreen, and the menu stay.
+- The timeline marks A-B repeat with brackets, like the keys that set it, and
+  shows read-ahead only for streams.
 - The settings page copies OmaControl's layout: header strip with changed count
   and Undo all, a sidebar with search and section headers, framed cards, and a
   keycap footer. Colours are alphas over `theme.foreground` (0.04 sidebar,
