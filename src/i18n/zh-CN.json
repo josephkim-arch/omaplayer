@@ -397,5 +397,7 @@
   "%1 minutes": "%1 分钟",
   "pausing in a minute": "一分钟后暂停",
   "sleep at the end": "结束时睡眠",
-  "sleep %1 min": "睡眠 %1 分钟"
+  "sleep %1 min": "睡眠 %1 分钟",
+  "Find in Playlist": "在播放列表中查找",
+  "Find in playlist": "在播放列表中查找"
 }

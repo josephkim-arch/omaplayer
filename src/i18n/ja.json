@@ -397,5 +397,7 @@
   "%1 minutes": "%1分",
   "pausing in a minute": "1分後に一時停止します",
   "sleep at the end": "終了時スリープ",
-  "sleep %1 min": "スリープ %1分"
+  "sleep %1 min": "スリープ %1分",
+  "Find in Playlist": "プレイリスト内を検索",
+  "Find in playlist": "プレイリスト内を検索"
 }

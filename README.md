@@ -128,7 +128,7 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 | `Ctrl+E` / `K` · `Ctrl+C` | Save a screenshot · copy the frame |
 | `Enter` / `Alt+Enter` / `F11` · `Esc` | Fullscreen · leave it |
 | `Tab` · `P` | Playback info · picture in picture |
-| `F6` / `Ctrl+L` | Playlist |
+| `F6` / `Ctrl+L` · `Ctrl+F` | Playlist · find in it |
 | `F5` / `Ctrl+,` | Settings |
 | `Ctrl+O` · `Ctrl+V` · `Ctrl+Y` | Open a file · open from the clipboard · reopen the last file |
 | `F4` · `Ctrl+Q` | Close the file · quit |

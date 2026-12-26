@@ -36,12 +36,28 @@ ApplicationWindow {
     property bool playlistVisible: false
     readonly property bool controlsShown: docked || pointerActive || player.paused || player.idle
                                           || controlBar.hovered || menuOpen
+    // Typing in the playlist's box: plain keys go there, and those that no one
+    // types (F6, Ctrl+Q, Alt+Return) still work.
+    readonly property bool typing: playlistLoader.item !== null && playlistLoader.item.typing
     // The menu, the sheets, and the panels load the first time they're asked
     // for, so a launch only builds what the first frame shows.
     readonly property bool menuOpen: menuLoader.item !== null && menuLoader.item.visible
     readonly property bool sheetOpen: sheetLoader.item !== null && sheetLoader.item.visible
     readonly property bool settingsOpen: settingsLoader.item !== null && settingsLoader.item.visible
     readonly property bool goToOpen: goToLoader.item !== null && goToLoader.item.visible
+
+    property bool findAfterMenu: false
+    onMenuOpenChanged: {
+        if (!menuOpen && findAfterMenu) {
+            findAfterMenu = false;
+            Qt.callLater(findInPlaylist);
+        }
+    }
+
+    function findInPlaylist() {
+        if (playlistLoader.item)
+            playlistLoader.item.find();
+    }
 
     function openMenu(source) {
         menuLoader.active = true;
@@ -104,6 +120,14 @@ ApplicationWindow {
             break;
         case "playlist":
             playlistVisible = !playlistVisible;
+            break;
+        case "find-in-playlist":
+            playlistVisible = true;
+            // A menu this was chosen from takes the focus back as it closes.
+            if (menuOpen)
+                findAfterMenu = true;
+            else
+                findInPlaylist();
             break;
         case "settings":
             settingsLoader.active = true;
@@ -408,7 +432,8 @@ ApplicationWindow {
         model: actions.list
         delegate: Shortcut {
             required property var modelData
-            sequences: modelData.keys
+            sequences: win.typing ? modelData.keys.filter(function (key) { return /^(F\d+|Alt\+.+|Ctrl\+(?![ACVXYZ]$)[A-Z])$/.test(key); })
+                                  : modelData.keys
             context: Qt.ApplicationShortcut
             enabled: !win.menuOpen && !win.settingsOpen && !win.goToOpen
                      && (!win.sheetOpen || modelData.id === "shortcuts" || modelData.id === "quit")
@@ -490,6 +515,7 @@ ApplicationWindow {
                 }
             }
             onPressed: (mouse) => {
+                root.forceActiveFocus();
                 pressPoint = Qt.point(mouse.x, mouse.y);
                 dragged = false;
                 win.wake();

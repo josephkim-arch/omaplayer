@@ -11,7 +11,30 @@ Rectangle {
     readonly property color ink: theme.stageForeground
     readonly property int rowHeight: 34
 
+    // Only the entries with every word of this in their name, if there's any.
+    readonly property var words: plain(filter.displayText).split(/\s+/).filter(function (word) { return word !== ""; })
+    readonly property bool filtering: words.length > 0
+    // The keys are for typing, not for the player.
+    readonly property bool typing: filter.activeFocus
+
     signal closeRequested()
+
+    function find() {
+        filterBox.asked = true;
+        filter.forceActiveFocus();
+        filter.selectAll();
+    }
+
+    // Capitals and accents don't matter when looking for something. Hangul
+    // comes apart into letters too, so a half-typed syllable finds its word.
+    function plain(text) {
+        return String(text).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    }
+
+    function matches(entry) {
+        var text = plain(name(entry) + " " + Format.fileName(String(entry.filename || "")));
+        return words.every(function (word) { return text.indexOf(word) >= 0; });
+    }
 
     function shade(alpha) {
         return Qt.rgba(ink.r, ink.g, ink.b, alpha);
@@ -123,6 +146,110 @@ Rectangle {
         color: panel.shade(0.08)
     }
 
+    // Shown when the list is long enough to look through, or asked for.
+    Item {
+        id: filterBox
+        property bool asked: false
+        readonly property bool shown: asked || player.playlistCount >= 10
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: header.bottom
+        height: shown ? 43 : 0
+        visible: shown
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: 11
+            anchors.rightMargin: 10
+            anchors.topMargin: 9
+            anchors.bottomMargin: 4
+            radius: Math.min(theme.radius, height / 2)
+            color: panel.shade(0.05)
+            border.width: 1
+            border.color: filter.activeFocus ? theme.accent : panel.shade(0.16)
+
+            IconImage {
+                id: filterIcon
+                anchors.left: parent.left
+                anchors.leftMargin: 9
+                anchors.verticalCenter: parent.verticalCenter
+                source: "qrc:/icons/search.svg"
+                sourceSize: Qt.size(13, 13)
+                color: theme.stageMuted
+            }
+
+            TextInput {
+                id: filter
+                anchors.left: filterIcon.right
+                anchors.right: found.left
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                verticalAlignment: TextInput.AlignVCenter
+                color: panel.ink
+                selectionColor: theme.accent
+                selectedTextColor: theme.accentForeground
+                font.family: "monospace"
+                font.pixelSize: 12
+                clip: true
+
+                function leave() {
+                    text = "";
+                    filterBox.asked = false;
+                    focus = false;
+                }
+
+                Keys.onEscapePressed: leave()
+                Keys.onUpPressed: list.pick(list.picked - 1)
+                Keys.onDownPressed: list.pick(list.picked + 1)
+                Keys.onReturnPressed: list.playPicked()
+                Keys.onEnterPressed: list.playPicked()
+
+                Label {
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    visible: filter.displayText === ""
+                    text: qsTr("Find in playlist")
+                    elide: Text.ElideRight
+                    color: theme.stageMuted
+                    font.pixelSize: 12
+                }
+            }
+
+            // How many there are, and the way back to all of them.
+            Label {
+                id: found
+                anchors.right: clear.left
+                anchors.rightMargin: panel.filtering ? 6 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: panel.filtering ? list.count : ""
+                color: theme.stageMuted
+                font.pixelSize: 11
+            }
+            IconImage {
+                id: clear
+                anchors.right: parent.right
+                anchors.rightMargin: 9
+                anchors.verticalCenter: parent.verticalCenter
+                visible: filter.displayText !== ""
+                source: "qrc:/icons/close.svg"
+                sourceSize: Qt.size(13, 13)
+                color: clearMouse.containsMouse ? theme.stageForeground : theme.stageMuted
+
+                MouseArea {
+                    id: clearMouse
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: filter.leave()
+                }
+            }
+        }
+    }
+
     // One entry as it looks, in the list and under the pointer while it's
     // dragged.
     component EntryRow: Rectangle {
@@ -132,10 +259,12 @@ Rectangle {
         property int place: 0
         property bool playing: false
         property bool hovered: false
+        // Return plays this one.
+        property bool picked: false
         property alias closer: remove
 
         height: panel.rowHeight
-        color: hovered ? panel.shade(0.07) : "transparent"
+        color: picked ? panel.shade(0.12) : hovered ? panel.shade(0.07) : "transparent"
 
         Rectangle {
             visible: row.playing
@@ -216,7 +345,7 @@ Rectangle {
 
         function begin(y, x) {
             var index = list.indexAt(x, y + list.contentY);
-            if (index < 0 || list.count < 2)
+            if (index < 0 || list.count < 2 || panel.filtering)
                 return;
             grip = y + list.contentY - index * panel.rowHeight;
             to = index;
@@ -244,7 +373,7 @@ Rectangle {
 
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: header.bottom
+        anchors.top: filterBox.bottom
         anchors.bottom: parent.bottom
         anchors.topMargin: 6
         anchors.leftMargin: 1
@@ -276,7 +405,8 @@ Rectangle {
             id: drag
             target: null
             // The scroll bar has its own dragging. Touch scrolls, as ever.
-            enabled: !scrollBar.hovered && !scrollBar.pressed
+            // Among a few that match, a place in the list means nothing.
+            enabled: !scrollBar.hovered && !scrollBar.pressed && !panel.filtering
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             cursorShape: Qt.ClosedHandCursor
             onActiveChanged: {
@@ -312,9 +442,40 @@ Rectangle {
             // mpv's id for what was playing at the last refresh.
             property var playingId
 
+            // The match Return plays, while something's being looked for.
+            property int picked: 0
+
+            function pick(index) {
+                if (!panel.filtering || count === 0)
+                    return;
+                picked = Math.max(0, Math.min(count - 1, index));
+                positionViewAtIndex(picked, ListView.Contain);
+            }
+
+            function playPicked() {
+                if (panel.filtering && picked < count)
+                    player.playIndex(model[picked].at);
+                if (count > 0)
+                    filter.leave();
+            }
+
+            // Other words: the best place to look is the top, and with none
+            // it's what's playing.
+            function look() {
+                picked = 0;
+                refresh();
+                if (panel.filtering)
+                    contentY = 0;
+                else if (player.playlistPosition >= 0)
+                    positionViewAtIndex(player.playlistPosition, ListView.Contain);
+            }
+
+            // Rows are the entries with their places in the playlist.
             function refresh() {
                 var y = contentY, entries = player.playlist;
-                model = entries;
+                var rows = entries.map(function (entry, index) { return { entry: entry, at: index }; });
+                model = panel.filtering ? rows.filter(function (row) { return panel.matches(row.entry); }) : rows;
+                picked = Math.max(0, Math.min(picked, count - 1));
                 forceLayout();
                 contentY = Math.max(0, Math.min(y, contentHeight - height));
                 // Another file started: bring it into view. Moving the one
@@ -322,15 +483,19 @@ Rectangle {
                 for (var i = 0; i < entries.length; ++i) {
                     if (entries[i].current && entries[i].id !== playingId) {
                         playingId = entries[i].id;
-                        if (stack.dragged === null)
+                        if (stack.dragged === null && !panel.filtering)
                             positionViewAtIndex(i, ListView.Contain);
                     }
                 }
             }
 
             Component.onCompleted: refresh()
+            Connections {
+                target: panel
+                function onWordsChanged() { list.look(); }
+            }
             // The panel gets its size after it's made.
-            onHeightChanged: if (player.playlistPosition >= 0 && stack.dragged === null) positionViewAtIndex(player.playlistPosition, ListView.Contain)
+            onHeightChanged: if (player.playlistPosition >= 0 && stack.dragged === null && !panel.filtering) positionViewAtIndex(player.playlistPosition, ListView.Contain)
 
             ScrollBar.vertical: ScrollBar { id: scrollBar }
 
@@ -341,6 +506,7 @@ Rectangle {
 
                 required property var modelData
                 required property int index
+                readonly property int at: modelData.at
 
                 width: list.width
                 height: panel.rowHeight
@@ -348,13 +514,14 @@ Rectangle {
                 EntryRow {
                     id: shown
                     width: parent.width
-                    entry: entry.modelData
-                    place: stack.placeOf(entry.index)
-                    playing: entry.index === player.playlistPosition
+                    entry: entry.modelData.entry
+                    place: panel.filtering ? entry.at : stack.placeOf(entry.index)
+                    playing: entry.at === player.playlistPosition
                     hovered: rowHover.hovered && stack.dragged === null
                     // Its place is kept open while it's under the pointer.
                     visible: !(stack.dragging && entry.index === stack.from)
-                    y: (place - entry.index) * panel.rowHeight
+                    y: panel.filtering ? 0 : (place - entry.index) * panel.rowHeight
+                    picked: panel.filtering && panel.typing && entry.index === list.picked
 
                     Behavior on y {
                         enabled: stack.dragging
@@ -372,7 +539,7 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                         }
                         TapHandler {
-                            onTapped: player.removeIndex(entry.index)
+                            onTapped: player.removeIndex(entry.at)
                         }
                     }
                 }
@@ -384,8 +551,14 @@ Rectangle {
                     // A press on the × reaches the row as well, and by then
                     // another file may have taken this one's place.
                     enabled: !removeHover.hovered
-                    onDoubleTapped: player.playIndex(entry.index)
-                    onSingleTapped: if (entry.index !== player.playlistPosition) player.playIndex(entry.index)
+                    onDoubleTapped: player.playIndex(entry.at)
+                    onSingleTapped: {
+                        // The matches stay, to pick another; the keys are the
+                        // player's again.
+                        filter.focus = false;
+                        if (entry.at !== player.playlistPosition)
+                            player.playIndex(entry.at);
+                    }
                 }
             }
         }
@@ -422,7 +595,7 @@ Rectangle {
             width: parent.width - 48
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: qsTr("Nothing queued. Drop files here, or add them with +.")
+            text: panel.filtering ? qsTr("Nothing matches. Try another word.") : qsTr("Nothing queued. Drop files here, or add them with +.")
             color: theme.stageMuted
             font.pixelSize: 12
         }

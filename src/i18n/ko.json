@@ -397,5 +397,7 @@
   "%1 minutes": "%1분",
   "pausing in a minute": "1분 후 일시정지",
   "sleep at the end": "끝나면 취침",
-  "sleep %1 min": "취침 %1분"
+  "sleep %1 min": "취침 %1분",
+  "Find in Playlist": "재생 목록에서 찾기",
+  "Find in playlist": "재생 목록에서 찾기"
 }

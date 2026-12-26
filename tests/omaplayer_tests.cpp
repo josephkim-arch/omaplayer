@@ -556,7 +556,7 @@ private slots:
         Player player(Player::Output::None);
         Actions actions(&player);
         const QHash<QString, QString> expected = {
-            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"save-clip", "Ctrl+S"}, {"sleep-timer", "Ctrl+T"}, {"go-to-time", "Ctrl+G"},
+            {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"save-clip", "Ctrl+S"}, {"find-in-playlist", "Ctrl+F"}, {"sleep-timer", "Ctrl+T"}, {"go-to-time", "Ctrl+G"},
             {"chapter-previous", "Ctrl+PgUp"}, {"chapter-next", "Ctrl+PgDown"},
             {"screenshot", "Ctrl+E"}, {"copy-frame", "Ctrl+C"},
             {"brightness-down", "W"}, {"brightness-up", "E"}, {"contrast-down", "R"}, {"contrast-up", "T"},

@@ -104,7 +104,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
   do the resuming; these positions are only for show.
 - **Playlist.** Rows are rebuilt whenever mpv reports the playlist, so dragging
   one belongs to the panel, not the row, and follows mpv's entry `id`. After a
-  drop the rows hold their new places until mpv confirms the move.
+  drop the rows hold their new places until mpv confirms the move. The box
+  above them narrows the rows, each keeping its place in the playlist (`at`);
+  dragging is off meanwhile, and `Main.qml` leaves plain keys to the box.
 - **Screen awake.** While a video plays, `Desktop::setAwake` tags the window
   `noidle` through hyprctl, which Omarchy's Hyprland rules turn into an idle
   inhibitor. libmpv leaves this to the app, and D-Bus inhibits may be ignored

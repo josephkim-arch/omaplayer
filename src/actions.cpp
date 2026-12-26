@@ -52,6 +52,7 @@ const QList<Actions::Spec> &Actions::specs() {
         {"previous-file", "file", QT_TRANSLATE_NOOP("Actions", "Previous File"), {"PgUp"}, {"<"}, K::Mpv, {"playlist-prev"}, "playlist"},
         {"next-file", "file", QT_TRANSLATE_NOOP("Actions", "Next File"), {"PgDown"}, {">"}, K::Mpv, {"playlist-next"}, "playlist"},
         {"playlist", "file", QT_TRANSLATE_NOOP("Actions", "Playlist"), {"F6", "Ctrl+L"}, {"F8"}, K::Window, {}, {}},
+        {"find-in-playlist", "file", QT_TRANSLATE_NOOP("Actions", "Find in Playlist"), {"Ctrl+F"}, {"Ctrl+F"}, K::Window, {}, {}, false},
         {"shuffle", "file", QT_TRANSLATE_NOOP("Actions", "Shuffle Playlist"), {}, {}, K::Mpv, {"playlist-shuffle"}, "shuffle"},
         {"repeat", "file", QT_TRANSLATE_NOOP("Actions", "Repeat: Off, One, All"), {}, {"Shift+L"}, K::Player, {}, {}},
         {"stop", "file", QT_TRANSLATE_NOOP("Actions", "Close File"), {"F4"}, {}, K::Player, {}, {}},

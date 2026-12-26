@@ -397,5 +397,7 @@
   "%1 minutes": "%1 分鐘",
   "pausing in a minute": "一分鐘後暫停",
   "sleep at the end": "結束時睡眠",
-  "sleep %1 min": "睡眠 %1 分鐘"
+  "sleep %1 min": "睡眠 %1 分鐘",
+  "Find in Playlist": "在播放清單中尋找",
+  "Find in playlist": "在播放清單中尋找"
 }
