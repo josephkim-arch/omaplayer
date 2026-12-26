@@ -374,5 +374,14 @@
   "Timeline previews": "타임라인 미리보기",
   "Pointing at the timeline shows the picture there. Not for streams.": "타임라인을 가리키면 그 위치의 장면을 보여줍니다. 스트리밍은 제외됩니다.",
   "Chapters": "챕터",
-  "Chapter %1": "챕터 %1"
+  "Chapter %1": "챕터 %1",
+  "Sync: I Hear the Line": "싱크: 대사가 들릴 때",
+  "Sync: I See the Line": "싱크: 자막이 보일 때",
+  "Heard": "들음",
+  "Seen": "봄",
+  "press %1 when you see the line": "그 자막이 보일 때 %1 키를 누르세요",
+  "press %1 when you hear the line": "그 대사가 들릴 때 %1 키를 누르세요",
+  "now mark when you see the line": "그 자막이 보일 때 표시하세요",
+  "now mark when you hear the line": "그 대사가 들릴 때 표시하세요",
+  "No subtitles on": "켜진 자막 없음"
 }

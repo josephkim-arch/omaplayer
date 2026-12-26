@@ -91,6 +91,8 @@ const QList<Actions::Spec> &Actions::specs() {
         {"copy-subtitle", "subtitles", QT_TRANSLATE_NOOP("Actions", "Copy This Subtitle Line"), {}, {}, K::Player, {}, {}, false},
         {"sub-earlier", "subtitles", QT_TRANSLATE_NOOP("Actions", "Subtitles 0.5 s Earlier"), {","}, {"Z"}, K::Mpv, {"add", "sub-delay", "-0.5"}, "sub-delay"},
         {"sub-later", "subtitles", QT_TRANSLATE_NOOP("Actions", "Subtitles 0.5 s Later"), {"."}, {"Shift+Z"}, K::Mpv, {"add", "sub-delay", "0.5"}, "sub-delay"},
+        {"sub-heard", "subtitles", QT_TRANSLATE_NOOP("Actions", "Sync: I Hear the Line"), {"H"}, {"H"}, K::Player, {}, {}, false},
+        {"sub-seen", "subtitles", QT_TRANSLATE_NOOP("Actions", "Sync: I See the Line"), {"S"}, {"Shift+H"}, K::Player, {}, {}, false},
         {"sub-sync-reset", "subtitles", QT_TRANSLATE_NOOP("Actions", "Reset Subtitle Sync"), {"/"}, {}, K::Mpv, {"set", "sub-delay", "0"}, "sub-delay", false},
         {"sub-up", "subtitles", QT_TRANSLATE_NOOP("Actions", "Move Subtitles Up"), {"Alt+Up"}, {"R"}, K::Mpv, {"add", "sub-pos", "-1"}, "sub-pos", false},
         {"sub-down", "subtitles", QT_TRANSLATE_NOOP("Actions", "Move Subtitles Down"), {"Alt+Down"}, {"Shift+R"}, K::Mpv, {"add", "sub-pos", "1"}, "sub-pos", false},
@@ -290,6 +292,8 @@ void Actions::trigger(const QString &id) {
                 m_player->cycleRepeat();
             else if (id == "loop-start" || id == "loop-end" || id == "loop-clear")
                 m_player->setLoopPoint(id == "loop-start" ? "a" : id == "loop-end" ? "b" : "clear");
+            else if (id == "sub-heard" || id == "sub-seen")
+                m_player->markSubtitle(id == "sub-heard");
             else if (id == "screenshot" || id == "copy-frame")
                 m_player->screenshot(id == "copy-frame");
             else if (id == "picture-reset")

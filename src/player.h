@@ -113,6 +113,9 @@ public:
     // A-B repeat: "a" and "b" mark the ends at the current moment, "clear"
     // ends the loop. Marking B first loops from the start.
     Q_INVOKABLE void setLoopPoint(const QString &which);
+    // Subtitle sync by ear: called when a line is heard and when it's seen,
+    // in either order. The second call sets the delay between them.
+    Q_INVOKABLE void markSubtitle(bool heard);
     // Saves the current frame to the screenshot folder, or copies it.
     Q_INVOKABLE void screenshot(bool toClipboard = false);
     Q_INVOKABLE QString lastScreenshot() const { return m_lastScreenshot; }
@@ -226,6 +229,12 @@ private:
     bool m_muted = false;
     double m_speed = 1;
     double m_subDelay = 0;
+    // Where a line was last heard and seen, and the delay and track it was
+    // seen with. Negative when there's no mark.
+    double m_heardAt = -1;
+    double m_seenAt = -1;
+    double m_seenDelay = 0;
+    QVariant m_seenTrack;
     double m_audioDelay = 0;
     double m_loopStart = -1;
     double m_loopEnd = -1;

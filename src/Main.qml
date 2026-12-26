@@ -199,6 +199,16 @@ ApplicationWindow {
         case "sub-delay":
             osd.show({ icon: "subtitles", label: qsTr("Subtitle sync"), value: qsTr("%1 s").arg(signed(player.subDelay, 1)) });
             break;
+        case "sub-heard":
+        case "sub-seen":
+            var heard = kind === "sub-heard", other = actions.shortcut(heard ? "sub-seen" : "sub-heard");
+            osd.show({ label: heard ? qsTr("Heard") : qsTr("Seen"), duration: 4000,
+                       value: heard ? (other ? qsTr("press %1 when you see the line").arg(other) : qsTr("now mark when you see the line"))
+                                    : (other ? qsTr("press %1 when you hear the line").arg(other) : qsTr("now mark when you hear the line")) });
+            break;
+        case "sub-sync-none":
+            osd.show({ label: qsTr("Subtitle sync"), value: qsTr("No subtitles on") });
+            break;
         case "audio":
             osd.show({ icon: "volume", label: qsTr("Audio"), value: trackName("audio") });
             break;

@@ -1,5 +1,7 @@
 #include "player.h"
 
+#include <cmath>
+
 #include <QClipboard>
 #include <QCollator>
 #include <QDateTime>
@@ -294,6 +296,7 @@ void Player::handleEvent(const mpv_event &event) {
         m_secondChosen = false;
         m_subtitleQueue.clear();
         m_announceSubtitle = false;
+        m_heardAt = m_seenAt = -1;
         QString path = get("path").toString();
         // A file that fails at once is gone before it can be asked about, but
         // its place in the playlist still names it for the error.
@@ -894,6 +897,36 @@ void Player::cycleRepeat() {
     } else {
         command({"set", "loop-file", "inf"}, "repeat");
     }
+}
+
+void Player::markSubtitle(bool heard) {
+    if (m_idle)
+        return;
+    const QVariant track = get("sid");
+    if (!track.toInt()) {
+        emit osd("sub-sync-none");
+        return;
+    }
+    const double now = get("time-pos").toDouble();
+    if (heard) {
+        m_heardAt = now;
+    } else {
+        m_seenAt = now;
+        m_seenDelay = get("sub-delay").toDouble();
+        m_seenTrack = track;
+    }
+    // The two are one line only when they're close together and the track is
+    // still the one that was seen. Otherwise this press starts over.
+    constexpr double sameLine = 30;
+    if (m_heardAt < 0 || m_seenAt < 0 || m_seenTrack != track || qAbs(m_heardAt - m_seenAt) > sameLine) {
+        (heard ? m_seenAt : m_heardAt) = -1;
+        emit osd(heard ? "sub-heard" : "sub-seen");
+        return;
+    }
+    // Both are key presses, so the time it takes to react cancels out.
+    const double delay = std::round((m_seenDelay + m_heardAt - m_seenAt) * 10) / 10;
+    m_heardAt = m_seenAt = -1;
+    command({"set", "sub-delay", delay}, "sub-delay");
 }
 
 void Player::setLoopPoint(const QString &which) {

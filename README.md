@@ -117,6 +117,7 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 | `L` · `Alt+H` | Next subtitle · show or hide |
 | `Home` `End` · `Ctrl+Home` | Previous / next subtitle line · replay this one |
 | `,` `.` · `/` | Subtitles earlier / later · reset sync |
+| `H` · `S` | Sync by ear: press one when you hear a line, the other when you see it |
 | `Alt+↑` `Alt+↓` · `Alt+PgUp` `Alt+PgDn` | Subtitles up / down · bigger / smaller |
 | `W` `E` · `R` `T` · `Y` `U` · `I` `O` · `Q` | Brightness · contrast · saturation · hue · all off / back |
 | `Ctrl+Enter` · `Ctrl+F6` · `Ctrl+Z` | Fill the screen · next aspect ratio · mirror |

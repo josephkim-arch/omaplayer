@@ -374,5 +374,14 @@
   "Timeline previews": "时间轴预览",
   "Pointing at the timeline shows the picture there. Not for streams.": "指向时间轴时显示该处的画面。不适用于流媒体。",
   "Chapters": "章节",
-  "Chapter %1": "第 %1 章"
+  "Chapter %1": "第 %1 章",
+  "Sync: I Hear the Line": "同步：听到台词",
+  "Sync: I See the Line": "同步：看到字幕",
+  "Heard": "已听到",
+  "Seen": "已看到",
+  "press %1 when you see the line": "看到这句字幕时按 %1",
+  "press %1 when you hear the line": "听到这句台词时按 %1",
+  "now mark when you see the line": "看到这句字幕时再标记",
+  "now mark when you hear the line": "听到这句台词时再标记",
+  "No subtitles on": "未开启字幕"
 }

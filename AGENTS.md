@@ -84,6 +84,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
   the preferred language selected. The detector's tests are the spec: add a
   row to `encodingsAreDetected` for any file that ever decodes wrong.
   `OMAPLAYER_DEBUG_ENCODING=1` prints every candidate's score.
+- **Subtitle sync by ear.** `Player::markSubtitle` keeps where a line was heard
+  and where it was seen; the second of the two sets `sub-delay` to the gap.
+  Marks over 30 s apart, or from another track or file, don't pair.
 - **Language.** `Translator` follows Omarchy's language unless Settings ›
   Language overrides it (`interface/language`); subtitle preferences follow
   whichever is in effect. Catalogs: `src/i18n/<code>.json`, keyed by English.

@@ -563,7 +563,7 @@ private slots:
             {"seek-start", "Backspace"}, {"seek-middle", "Ctrl+Backspace"}, {"seek-near-end", "Shift+Backspace"},
             {"seek-back-minute", "Shift+Left"}, {"seek-forward-5-minutes", "Ctrl+Alt+Right"}, {"go-to-time", "G"},
             {"sub-line-previous", "Home"}, {"sub-line-next", "End"}, {"sub-line-replay", "Ctrl+Home"},
-            {"next-subtitle", "L"}, {"next-audio", "A"}, {"sub-sync-reset", "/"}, {"mirror", "Ctrl+Z"},
+            {"next-subtitle", "L"}, {"next-audio", "A"}, {"sub-sync-reset", "/"}, {"sub-heard", "H"}, {"sub-seen", "S"}, {"mirror", "Ctrl+Z"},
             {"reopen-last", "Ctrl+Y"}, {"stop", "F4"}, {"quit", "Ctrl+Q"}, {"normalize", "Shift+N"},
             {"sub-up", "Alt+Up"}, {"sub-down", "Alt+Down"}, {"sub-bigger", "Alt+PgUp"}, {"sub-smaller", "Alt+PgDown"},
         };
@@ -971,6 +971,70 @@ private slots:
         QCOMPARE(osd.last().first().toString(), QString("chapter-none"));
     }
 
+    void subtitlesSyncByEar()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("clip.mkv"), 60);
+        write(dir.filePath("clip.srt"), "1\n00:00:05,000 --> 00:00:07,000\nOne\n");
+        write(dir.filePath("clip.en.srt"), "1\n00:00:05,000 --> 00:00:07,000\nTwo\n");
+        const QString other = makeClip(dir.filePath("other.mkv"), 20);
+        write(dir.filePath("other.srt"), "1\n00:00:05,000 --> 00:00:07,000\nThree\n");
+        Player player(Player::Output::None);
+        QVERIFY(loadPaused(player, clip));
+        QTRY_VERIFY(player.get("sid").toInt() > 0);
+        const auto delay = [&] { return player.get("sub-delay").toDouble(); };
+        const auto press = [&](double at, bool heard) {
+            player.command({"set", "pause", "yes"}); // opening a file plays it
+            player.seekTo(at, true);
+            if (!QTest::qWaitFor([&] { return qAbs(player.get("time-pos").toDouble() - at) < 0.03; }, 5000))
+                return QString("no seek");
+            QSignalSpy osd(&player, &Player::osd);
+            player.markSubtitle(heard);
+            if (!QTest::qWaitFor([&] { return !osd.isEmpty(); }, 5000))
+                return QString("nothing");
+            return osd.last().first().toString();
+        };
+        // Heard after it was seen: the subtitles are early, so they wait.
+        QCOMPARE(press(8, false), "sub-seen");
+        QCOMPARE(press(10, true), "sub-delay");
+        QVERIFY(qAbs(delay() - 2) < 0.06);
+        // The other order, on top of the delay that's there.
+        QCOMPARE(press(12, true), "sub-heard");
+        QCOMPARE(press(15.2, false), "sub-delay");
+        QVERIFY(qAbs(delay() + 1.2) < 0.06);
+        // The same key again moves its mark.
+        player.command({"set", "sub-delay", "0"});
+        QTRY_COMPARE(delay(), 0.0);
+        QCOMPARE(press(10, true), "sub-heard");
+        QCOMPARE(press(20, true), "sub-heard");
+        QCOMPARE(press(21, false), "sub-delay");
+        QVERIFY(qAbs(delay() + 1) < 0.06);
+        // A delay changed between the two still counts from the line itself.
+        player.command({"set", "sub-delay", "0"});
+        QTRY_COMPARE(delay(), 0.0);
+        QCOMPARE(press(10, false), "sub-seen");
+        player.command({"set", "sub-delay", "0.5"});
+        QTRY_COMPARE(delay(), 0.5);
+        QCOMPARE(press(13, true), "sub-delay");
+        QVERIFY(qAbs(delay() - 3) < 0.06);
+        // Too far apart to be one line: the second starts over.
+        QCOMPARE(press(5, true), "sub-heard");
+        QCOMPARE(press(45, false), "sub-seen");
+        QVERIFY(qAbs(delay() - 3) < 0.06);
+        // What was seen on one track says nothing about another.
+        const int first = player.get("sid").toInt();
+        player.command({"set", "sid", first == 1 ? 2 : 1});
+        QTRY_VERIFY(player.get("sid").toInt() != first);
+        QCOMPARE(press(46, true), "sub-heard");
+        QVERIFY(qAbs(delay() - 3) < 0.06);
+        // Nor does one file about the next.
+        QVERIFY(loadPaused(player, other));
+        QTRY_VERIFY(player.get("sid").toInt() > 0);
+        QCOMPARE(press(10, false), "sub-seen");
+        player.command({"set", "sid", "no"});
+        QTRY_VERIFY(!player.get("sid").toInt());
+        QCOMPARE(press(11, true), "sub-sync-none");
+    }
     void chaptersAreListed()
     {
         QTemporaryDir dir;
@@ -1050,6 +1114,8 @@ private slots:
             QVERIFY2(QTest::qWaitFor([&] { return !osd.isEmpty(); }, 5000), qPrintable(spec.id + " said nothing"));
             const QString kind = osd.last().first().toString().section(':', 0, 0);
             QStringList expected{spec.osd};
+            // The clip has no subtitles to sync.
+            if (spec.id == "sub-heard" || spec.id == "sub-seen") expected = {"sub-sync-none"};
             if (spec.id == "repeat") expected = {"repeat"};
             if (spec.id.startsWith("loop-")) expected = {"ab-loop"};
             if (spec.id == "screenshot") expected = {"screenshot"};
