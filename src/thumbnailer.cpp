@@ -15,6 +15,16 @@ namespace {
 constexpr QSize box(240, 136);
 // The timeline's distinct pictures: finer than a pointer can tell apart.
 constexpr int pictures = 400;
+
+// HDR to SDR, on a picture already shrunk: mpv's own conversion for a
+// screenshot cuts off everything brighter than 100 nits. White is 203 nits, as
+// HDR is graded, and highlights up to 1000 are rolled off into what's left.
+// Going through RGB first uses whatever matrix and range the file says.
+QByteArray toneMapping(const QByteArray &transfer, const QByteArray &primaries) {
+    return ",format=gbrp10le,zscale=tin=" + transfer + ":pin=" + primaries + ":min=gbr:rin=full:t=linear:p=709:npl=203,format=gbrpf32le"
+           ",tonemap=mobius:param=0.3:desat=0:peak=4.93"
+           ",zscale=tin=linear:pin=709:min=gbr:rin=full:t=iec61966-2-1:p=709:m=gbr:r=full:npl=203,format=gbrp";
+}
 }
 
 // Lives on the thumbnail thread, with the mpv that takes the pictures.
@@ -37,13 +47,25 @@ public:
             // Leftovers of the last seek aren't this one's.
             while (mpv_wait_event(m_mpv, 0)->event_id != MPV_EVENT_NONE) {}
             mpv_set_property_string(m_mpv, "video-rotate", QByteArray::number(rotate).constData());
-            const QByteArray at = QByteArray::number(seconds, 'f', 3);
-            const char *seek[] = {"seek", at.constData(), "absolute+keyframes", nullptr};
-            ready = mpv_command(m_mpv, seek) >= 0;
+            ready = seek(seconds);
         }
         QImage image;
         if (ready && waitForFrame())
             image = grab();
+        // Only the first picture tells whether the file is HDR.
+        if (fresh && !image.isNull() && path != m_unmappable) {
+            const QByteArray mapping = hdrMapping();
+            if (!mapping.isEmpty()) {
+                const QImage mapped = remap(mapping, seconds);
+                if (!mapped.isNull()) {
+                    image = mapped;
+                } else if (!stopping) {
+                    // Better too bright than no pictures at all.
+                    m_unmappable = path;
+                    release();
+                }
+            }
+        }
         emit taken(path, seconds, image);
     }
 
@@ -60,6 +82,41 @@ private:
     mpv_handle *m_mpv = nullptr;
     QString m_path;
     double m_scale = 1;
+    QByteArray m_shrink;
+    // A file whose HDR couldn't be converted is shown as it is.
+    QString m_unmappable;
+
+    bool seek(double seconds) {
+        const QByteArray at = QByteArray::number(seconds, 'f', 3);
+        const char *command[] = {"seek", at.constData(), "absolute+keyframes", nullptr};
+        return mpv_command(m_mpv, command) >= 0;
+    }
+
+    QByteArray text(const char *property) {
+        char *value = mpv_get_property_string(m_mpv, property);
+        const QByteArray text = value;
+        mpv_free(value);
+        return text;
+    }
+
+    // The filters an HDR file needs, or nothing for SDR. The decoder's own
+    // parameters won't do: they miss what only the container says.
+    QByteArray hdrMapping() {
+        const QByteArray gamma = text("video-params/gamma"), primaries = text("video-params/primaries");
+        if (gamma != "pq" && gamma != "hlg")
+            return {};
+        return toneMapping(gamma == "pq" ? "smpte2084" : "arib-std-b67",
+                           primaries == "bt.709" ? "709" : primaries == "display-p3" ? "smpte432" : "2020");
+    }
+
+    // The same moment again, tone mapped, as every picture after it will be.
+    QImage remap(const QByteArray &mapping, double seconds) {
+        const QByteArray filter = "lavfi=[" + m_shrink + mapping + "]";
+        if (mpv_set_property_string(m_mpv, "vf", filter.constData()) < 0)
+            return {};
+        while (mpv_wait_event(m_mpv, 0)->event_id != MPV_EVENT_NONE) {}
+        return seek(seconds) && waitForFrame() ? grab() : QImage();
+    }
 
     bool open(const QString &path, double seconds, double scale, int rotate) {
         // Reading a pipe or a device a second time would take from playback.
@@ -75,8 +132,8 @@ private:
         m_scale = scale;
         // Shrunk before anything is copied, with the pixels made square.
         const QSize most = (QSizeF(box) * scale).toSize();
-        const QByteArray shrink = QString("lavfi=[scale=w='max(2,trunc(min(%1,%2*dar)/2)*2)':h='max(2,trunc(min(%2,%1/dar)/2)*2)'"
-                                          ":flags=fast_bilinear,setsar=1]").arg(most.width()).arg(most.height()).toUtf8();
+        m_shrink = QString("scale=w='max(2,trunc(min(%1,%2*dar)/2)*2)':h='max(2,trunc(min(%2,%1/dar)/2)*2)'"
+                           ":flags=fast_bilinear,setsar=1").arg(most.width()).arg(most.height()).toUtf8();
         for (const auto &[name, value] : std::initializer_list<std::pair<const char *, QByteArray>>{
                  {"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"}, {"idle", "yes"}, {"keep-open", "yes"},
                  {"pause", "yes"}, {"resume-playback", "no"}, {"vo", "null"}, {"ao", "null"}, {"aid", "no"}, {"sid", "no"},
@@ -85,7 +142,7 @@ private:
                  {"hr-seek", "no"}, {"vd-lavc-threads", "2"}, {"vd-lavc-skiploopfilter", "all"}, {"vd-lavc-fast", "yes"},
                  // Only what the next picture needs is read from disk.
                  {"cache", "no"}, {"demuxer-readahead-secs", "0"}, {"demuxer-max-bytes", "8MiB"}, {"demuxer-max-back-bytes", "0"},
-                 {"video-rotate", QByteArray::number(rotate)}, {"vf", shrink}, {"start", QByteArray::number(seconds, 'f', 3)}})
+                 {"video-rotate", QByteArray::number(rotate)}, {"vf", "lavfi=[" + m_shrink + "]"}, {"start", QByteArray::number(seconds, 'f', 3)}})
             if (mpv_set_option_string(m_mpv, name, value.constData()) < 0)
                 qWarning("mpv rejected thumbnail option %s=%s", name, value.constData());
         if (mpv_initialize(m_mpv) < 0)

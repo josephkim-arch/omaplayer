@@ -813,6 +813,50 @@ private slots:
         QCOMPARE(settings.lastFile(), QString());
     }
 
+    // Plain white is 203 nits in HDR, and half as bright is a mid grey: neither
+    // may wash out, and a highlight still shows as brighter than white.
+    void hdrPreviewsKeepTheirTones_data() {
+        QTest::addColumn<QString>("transfer");
+        QTest::addColumn<QList<int>>("codes");
+        // 50, 203, and 1000 nits as 10-bit luma.
+        QTest::newRow("PQ") << "smpte2084" << QList<int>{450, 573, 723};
+        QTest::newRow("HLG") << "arib-std-b67" << QList<int>{501, 721, 940};
+    }
+
+    void hdrPreviewsKeepTheirTones() {
+        QFETCH(QString, transfer);
+        QFETCH(QList<int>, codes);
+        QTemporaryDir dir;
+        const QString clip = dir.filePath("hdr.mkv");
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
+            QSKIP("ffmpeg isn't installed");
+        // Three bands, side by side; only the container says it's HDR.
+        const QString bands = QString("color=black:s=640x360:r=5:d=4,format=yuv420p10le,"
+                                      "geq=lum='if(lt(X,213),%1,if(lt(X,426),%2,%3))':cb=512:cr=512,"
+                                      "setparams=color_primaries=bt2020:color_trc=%4:colorspace=bt2020nc:range=limited")
+                                  .arg(codes[0]).arg(codes[1]).arg(codes[2]).arg(transfer);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", bands, "-c:v", "ffv1", clip}), 0);
+
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        Thumbnailer thumbnailer(&player);
+        QVERIFY(loadPaused(player, clip));
+        QTRY_VERIFY(player.duration() > 3 && thumbnailer.available());
+        // The first picture, and one after it.
+        for (const double at : {1.0, 3.0}) {
+            thumbnailer.clear();
+            thumbnailer.request(at, 2);
+            QTRY_VERIFY(!thumbnailer.source().isEmpty());
+            QCOMPARE(thumbnailer.size(), QSizeF(240, 135));
+            const QImage image = thumbnailer.image();
+            const QColor grey = image.pixelColor(80, 120), white = image.pixelColor(240, 120), highlight = image.pixelColor(400, 120);
+            QVERIFY2(grey.green() > 120 && grey.green() < 150, qPrintable(grey.name()));
+            QVERIFY2(white.green() > 200 && white.green() < 235, qPrintable(white.name()));
+            QVERIFY2(highlight.green() > white.green() + 15, qPrintable(highlight.name()));
+            QVERIFY(qAbs(white.red() - white.blue()) < 4);
+        }
+    }
+
     void timelinePreviewsShowTheRightMoment()
     {
         QTemporaryDir dir;

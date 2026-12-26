@@ -145,6 +145,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
   filter chain, on niced threads so playback comes first. Only the newest
   moment is asked for, pictures are cached by timeline slot, and the mpv goes
   20 s after the last request. Local files only.
+  mpv's screenshot conversion cuts HDR off at 100 nits, so for PQ and HLG files
+  (known from the first picture) the filter chain tone maps the shrunk picture
+  itself; if that fails, the file's pictures stay plain.
 - **Corner messages.** `Player::osd(kind)` names what changed; `Main.qml`'s
   `showOsd` words it. Every kind reads mpv's value at that moment with
   `player.get()`, so the message always matches what happened.
