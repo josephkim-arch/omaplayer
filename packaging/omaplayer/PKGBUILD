@@ -11,7 +11,7 @@ makedepends=('pkgconf')
 optdepends=('yt-dlp: play stream URLs'
             'noto-fonts-cjk: Chinese, Japanese, and Korean file names and subtitles')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('446241b4ff6fddcff9602af594479c4a24945a4c0557ac229869ae75ef4e2622')
 
 build() {
   cd "$pkgname-$pkgver"
