@@ -11,6 +11,9 @@ Item {
     readonly property real duration: player.duration
     readonly property bool usable: !player.idle && player.seekable && duration > 0
     readonly property bool active: usable && (mouse.containsMouse || mouse.pressed)
+    // 0 at rest, 1 under the pointer: the track thickens and the playhead
+    // grows as it goes between them.
+    property real grow: active ? 1 : 0
     property real target: 0
     // Shows the target until mpv has caught up, so the playhead never jumps back.
     property bool holding: false
@@ -36,12 +39,17 @@ Item {
 
     implicitHeight: 22
 
+    Behavior on grow {
+        NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+    }
+
     Rectangle {
         id: track
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        height: bar.active ? 6 : 3
+        // On whole pixels at both ends, so it's sharp whenever it's still.
+        y: Math.floor((bar.height - 3) / 2) - bar.grow
+        height: 3 + 3 * bar.grow
         radius: Math.min(height / 2, theme.radius)
         color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.18)
 
@@ -61,7 +69,7 @@ Item {
             x: bar.xAt(player.loopStart)
             width: bar.xAt(player.loopEnd) - x
             height: parent.height + 10
-            anchors.verticalCenter: parent.verticalCenter
+            y: (parent.height - height) / 2
             color: Qt.rgba(tint.r, tint.g, tint.b, 0.25)
         }
 
@@ -78,7 +86,7 @@ Item {
             delegate: Rectangle {
                 required property var modelData
                 x: track.width * modelData.time / bar.duration - width / 2
-                anchors.verticalCenter: parent.verticalCenter
+                y: (parent.height - height) / 2
                 width: 2
                 height: track.height + 6
                 color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.75)
@@ -97,7 +105,7 @@ Item {
 
                 visible: bar.usable && at >= 0 && at <= bar.duration
                 x: bar.xAt(at) - (opening ? 0 : width)
-                anchors.verticalCenter: parent.verticalCenter
+                y: (parent.height - height) / 2
                 width: 5
                 height: track.height + 12
 
@@ -123,12 +131,13 @@ Item {
     }
 
     Rectangle {
-        visible: bar.active
+        visible: bar.grow > 0
+        scale: bar.grow
         width: 13
         height: 13
         radius: width / 2
         x: track.width * bar.fraction - width / 2
-        anchors.verticalCenter: parent.verticalCenter
+        y: track.y + (track.height - height) / 2
         color: theme.accent
     }
 
