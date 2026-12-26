@@ -9,6 +9,7 @@ Rectangle {
     id: panel
 
     readonly property color ink: theme.stageForeground
+    readonly property int rowHeight: 34
 
     signal closeRequested()
 
@@ -122,8 +123,125 @@ Rectangle {
         color: panel.shade(0.08)
     }
 
-    ListView {
-        id: list
+    // One entry as it looks, in the list and under the pointer while it's
+    // dragged.
+    component EntryRow: Rectangle {
+        id: row
+
+        property var entry: ({})
+        property int place: 0
+        property bool playing: false
+        property bool hovered: false
+        property alias closer: remove
+
+        height: panel.rowHeight
+        color: hovered ? panel.shade(0.07) : "transparent"
+
+        Rectangle {
+            visible: row.playing
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.topMargin: 6
+            anchors.bottomMargin: 6
+            width: 2
+            color: theme.accent
+        }
+
+        Label {
+            id: number
+            anchors.left: parent.left
+            anchors.leftMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 26
+            text: row.place + 1
+            color: row.playing ? theme.accent : theme.stageMuted
+            font.pixelSize: 11
+            horizontalAlignment: Text.AlignRight
+        }
+
+        Label {
+            anchors.left: number.right
+            anchors.leftMargin: 12
+            anchors.right: remove.left
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            text: panel.name(row.entry)
+            elide: Text.ElideMiddle
+            color: row.playing ? theme.stageForeground : panel.shade(0.75)
+            font.pixelSize: 12
+            font.weight: row.playing ? Font.DemiBold : Font.Normal
+        }
+
+        IconImage {
+            id: remove
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.hovered
+            source: "qrc:/icons/close.svg"
+            sourceSize: Qt.size(13, 13)
+            color: theme.stageMuted
+        }
+    }
+
+    Item {
+        id: stack
+
+        // The entry being dragged, by mpv's id for it, where it was, and where
+        // it would land. The handler is here and not on the rows because they
+        // are made anew whenever mpv reports the playlist.
+        property var dragged: null
+        property int from: -1
+        property int to: -1
+        // Where in the row it was picked up.
+        property real grip: 0
+        // Let go, and waiting for mpv to report the new order: the rows stay
+        // where they'll be, so nothing jumps back for a frame.
+        property bool settling: false
+        readonly property bool dragging: dragged !== null && !settling
+
+        // Where the row at an index sits while the dragged one is elsewhere.
+        function placeOf(index) {
+            if (dragged === null)
+                return index;
+            if (index === from)
+                return to;
+            if (from < index && index <= to)
+                return index - 1;
+            if (to <= index && index < from)
+                return index + 1;
+            return index;
+        }
+
+        function begin(y, x) {
+            var index = list.indexAt(x, y + list.contentY);
+            if (index < 0 || list.count < 2)
+                return;
+            grip = y + list.contentY - index * panel.rowHeight;
+            to = index;
+            from = index;
+            settling = false;
+            dragged = player.playlist[index];
+        }
+
+        function aim() {
+            if (dragging)
+                to = Math.max(0, Math.min(list.count - 1, Math.round((floating.y + list.contentY) / panel.rowHeight)));
+        }
+
+        function drop() {
+            if (!dragging)
+                return;
+            if (to === from) {
+                dragged = null;
+                return;
+            }
+            settling = true;
+            settled.restart();
+            player.moveIndex(from, to);
+        }
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: header.bottom
@@ -131,87 +249,170 @@ Rectangle {
         anchors.topMargin: 6
         anchors.leftMargin: 1
         clip: true
-        model: player.playlist
-        boundsBehavior: Flickable.StopAtBounds
-        currentIndex: player.playlistPosition
 
-        ScrollBar.vertical: ScrollBar {}
+        Connections {
+            target: player
+            function onPlaylistChanged() {
+                if (stack.dragged !== null) {
+                    // mpv has moved it, or it moved on its own under the
+                    // pointer (a shuffle, a file taken out): either way this
+                    // drag is over.
+                    var now = player.playlist[stack.settling ? stack.to : stack.from];
+                    var same = now !== undefined && now.id === stack.dragged.id;
+                    if (stack.settling === same)
+                        stack.dragged = null;
+                }
+                list.refresh();
+            }
+        }
 
-        onCountChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-        onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+        Timer {
+            id: settled
+            interval: 500
+            onTriggered: if (stack.settling) stack.dragged = null
+        }
 
-        delegate: Rectangle {
-            id: entry
+        DragHandler {
+            id: drag
+            target: null
+            // The scroll bar has its own dragging. Touch scrolls, as ever.
+            enabled: !scrollBar.hovered && !scrollBar.pressed
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            cursorShape: Qt.ClosedHandCursor
+            onActiveChanged: {
+                if (active)
+                    stack.begin(centroid.pressPosition.y, centroid.pressPosition.x);
+                else
+                    stack.drop();
+            }
+        }
 
-            required property var modelData
-            required property int index
-            readonly property bool playing: index === player.playlistPosition
+        // Held near an edge, the list scrolls on.
+        Timer {
+            readonly property real past: floating.y < panel.rowHeight / 2 ? floating.y - panel.rowHeight / 2
+                                       : Math.max(0, floating.y - (stack.height - panel.rowHeight * 1.5))
+            interval: 16
+            repeat: true
+            running: stack.dragging && past !== 0
+            onTriggered: list.contentY = Math.max(0, Math.min(Math.max(0, list.contentHeight - list.height),
+                                                              list.contentY + past * 0.4))
+        }
 
-            width: list.width
-            height: 34
-            color: rowHover.hovered ? panel.shade(0.07) : "transparent"
+        ListView {
+            id: list
+            anchors.fill: parent
+            clip: true
+            // Set by refresh(): a new model starts at the top, and the list
+            // should stay where it was scrolled to.
+            model: []
+            boundsBehavior: Flickable.StopAtBounds
+            // Dragging with the mouse moves a row; the wheel scrolls.
+            acceptedButtons: Qt.NoButton
 
-            Rectangle {
-                visible: entry.playing
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.topMargin: 6
-                anchors.bottomMargin: 6
-                width: 2
-                color: theme.accent
+            // mpv's id for what was playing at the last refresh.
+            property var playingId
+
+            function refresh() {
+                var y = contentY, entries = player.playlist;
+                model = entries;
+                forceLayout();
+                contentY = Math.max(0, Math.min(y, contentHeight - height));
+                // Another file started: bring it into view. Moving the one
+                // that's playing isn't that.
+                for (var i = 0; i < entries.length; ++i) {
+                    if (entries[i].current && entries[i].id !== playingId) {
+                        playingId = entries[i].id;
+                        if (stack.dragged === null)
+                            positionViewAtIndex(i, ListView.Contain);
+                    }
+                }
             }
 
-            Label {
-                id: number
-                anchors.left: parent.left
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                width: 26
-                text: entry.index + 1
-                color: entry.playing ? theme.accent : theme.stageMuted
-                font.pixelSize: 11
-                horizontalAlignment: Text.AlignRight
-            }
+            Component.onCompleted: refresh()
+            // The panel gets its size after it's made.
+            onHeightChanged: if (player.playlistPosition >= 0 && stack.dragged === null) positionViewAtIndex(player.playlistPosition, ListView.Contain)
 
-            Label {
-                anchors.left: number.right
-                anchors.leftMargin: 12
-                anchors.right: remove.left
-                anchors.rightMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                text: panel.name(entry.modelData)
-                elide: Text.ElideMiddle
-                color: entry.playing ? theme.stageForeground : panel.shade(0.75)
-                font.pixelSize: 12
-                font.weight: entry.playing ? Font.DemiBold : Font.Normal
-            }
+            ScrollBar.vertical: ScrollBar { id: scrollBar }
 
-            IconImage {
-                id: remove
-                anchors.right: parent.right
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                visible: rowHover.hovered
-                source: "qrc:/icons/close.svg"
-                sourceSize: Qt.size(13, 13)
-                color: removeHover.hovered ? theme.stageForeground : theme.stageMuted
+            onContentYChanged: stack.aim()
+
+            delegate: Item {
+                id: entry
+
+                required property var modelData
+                required property int index
+
+                width: list.width
+                height: panel.rowHeight
+
+                EntryRow {
+                    id: shown
+                    width: parent.width
+                    entry: entry.modelData
+                    place: stack.placeOf(entry.index)
+                    playing: entry.index === player.playlistPosition
+                    hovered: rowHover.hovered && stack.dragged === null
+                    // Its place is kept open while it's under the pointer.
+                    visible: !(stack.dragging && entry.index === stack.from)
+                    y: (place - entry.index) * panel.rowHeight
+
+                    Behavior on y {
+                        enabled: stack.dragging
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    }
+
+                    closer.color: removeHover.hovered ? theme.stageForeground : theme.stageMuted
+
+                    Item {
+                        anchors.fill: shown.closer
+                        visible: shown.closer.visible
+
+                        HoverHandler {
+                            id: removeHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: player.removeIndex(entry.index)
+                        }
+                    }
+                }
 
                 HoverHandler {
-                    id: removeHover
-                    cursorShape: Qt.PointingHandCursor
+                    id: rowHover
                 }
                 TapHandler {
-                    onTapped: player.removeIndex(entry.index)
+                    // A press on the × reaches the row as well, and by then
+                    // another file may have taken this one's place.
+                    enabled: !removeHover.hovered
+                    onDoubleTapped: player.playIndex(entry.index)
+                    onSingleTapped: if (entry.index !== player.playlistPosition) player.playIndex(entry.index)
                 }
             }
+        }
 
-            HoverHandler {
-                id: rowHover
+        // The dragged row, under the pointer.
+        Rectangle {
+            id: floating
+            visible: stack.dragging
+            width: parent.width
+            height: panel.rowHeight
+            y: Math.max(0, Math.min(stack.height - height, drag.centroid.position.y - stack.grip))
+            color: theme.stage
+            onYChanged: stack.aim()
+
+            EntryRow {
+                width: parent.width
+                entry: stack.dragged || {}
+                place: stack.to
+                playing: stack.from === player.playlistPosition
+                color: panel.shade(0.12)
             }
-            TapHandler {
-                onDoubleTapped: player.playIndex(entry.index)
-                onSingleTapped: if (!entry.playing) player.playIndex(entry.index)
+            Rectangle {
+                anchors.fill: parent
+                color: "transparent"
+                border.width: 1
+                border.color: theme.accent
+                radius: Math.min(4, theme.radius)
             }
         }
 

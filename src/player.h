@@ -100,6 +100,8 @@ public:
 
     Q_INVOKABLE void playIndex(int index);
     Q_INVOKABLE void removeIndex(int index);
+    // Moves an entry so that it ends up at index to; what's playing plays on.
+    Q_INVOKABLE void moveIndex(int from, int to);
     Q_INVOKABLE void togglePause();
     // Off, then this file over and over, then the whole playlist.
     Q_INVOKABLE void cycleRepeat();

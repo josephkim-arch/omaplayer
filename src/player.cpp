@@ -779,8 +779,26 @@ void Player::playIndex(int index) {
 }
 
 void Player::removeIndex(int index) {
-    if (index >= 0 && index < m_playlistCount)
-        sendCommand({"playlist-remove", QByteArray::number(index)});
+    if (index < 0 || index >= m_playlistCount)
+        return;
+    if (index < m_stoppedAt)
+        --m_stoppedAt;
+    sendCommand({"playlist-remove", QByteArray::number(index)});
+}
+
+void Player::moveIndex(int from, int to) {
+    if (from < 0 || from >= m_playlistCount || to < 0 || to >= m_playlistCount || from == to)
+        return;
+    // Play after Stop goes back to the same file, wherever it is now.
+    if (m_stoppedAt == from)
+        m_stoppedAt = to;
+    else if (from < m_stoppedAt && to >= m_stoppedAt)
+        --m_stoppedAt;
+    else if (from > m_stoppedAt && m_stoppedAt >= to)
+        ++m_stoppedAt;
+    // mpv puts it before the entry that's at the second index now, so moving
+    // down aims one further; past the last entry is the end.
+    sendCommand({"playlist-move", QByteArray::number(from), QByteArray::number(to > from ? to + 1 : to)});
 }
 
 void Player::togglePause() {

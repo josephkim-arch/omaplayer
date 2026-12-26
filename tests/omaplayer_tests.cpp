@@ -442,6 +442,59 @@ private slots:
         QCOMPARE(names, (QStringList{"Episode 1.mkv", "Episode 2.mkv", "Episode 10.mkv"}));
     }
 
+    void playlistEntriesMove()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("a.mkv"));
+        QStringList files{clip};
+        for (const char *name : {"b.mkv", "c.mkv", "d.mkv"}) {
+            files.append(dir.filePath(name));
+            QVERIFY(QFile::copy(clip, files.last()));
+        }
+        Player player(Player::Output::None);
+        player.command({"set", "keep-open", "always"});
+        player.openPaths(files);
+        QTRY_COMPARE_WITH_TIMEOUT(player.playlist().size(), 4, 10000);
+        QTRY_COMPARE(player.playlistPosition(), 0);
+        auto order = [&] {
+            QString names;
+            for (const auto &entry : player.playlist())
+                names += QFileInfo(entry.toMap().value("filename").toString()).baseName();
+            return names;
+        };
+
+        // Down, to the end, and up; what plays keeps playing.
+        player.moveIndex(0, 2);
+        QTRY_COMPARE(order(), QString("bcad"));
+        QTRY_COMPARE(player.playlistPosition(), 2);
+        QCOMPARE(player.path(), clip);
+        player.moveIndex(0, 3);
+        QTRY_COMPARE(order(), QString("cadb"));
+        QTRY_COMPARE(player.playlistPosition(), 1);
+        player.moveIndex(3, 0);
+        QTRY_COMPARE(order(), QString("bcad"));
+        QTRY_COMPARE(player.playlistPosition(), 2);
+
+        // Moves that can't be are ignored.
+        player.moveIndex(1, 1);
+        player.moveIndex(-1, 2);
+        player.moveIndex(1, 4);
+
+        // Stopped, Play goes back to the same file though it has moved.
+        player.stop();
+        QTRY_VERIFY(player.idle());
+        player.moveIndex(2, 0);
+        QTRY_COMPARE(order(), QString("abcd"));
+        player.moveIndex(3, 0);
+        QTRY_COMPARE(order(), QString("dabc"));
+        player.removeIndex(0);
+        QTRY_COMPARE(order(), QString("abc"));
+        player.togglePause();
+        QTRY_VERIFY(!player.idle());
+        QTRY_COMPARE(player.playlistPosition(), 0);
+        QCOMPARE(player.path(), clip);
+    }
+
     void playerLoadsSubtitlesInAnyEncoding()
     {
         QTemporaryDir dir;

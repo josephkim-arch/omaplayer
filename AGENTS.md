@@ -97,6 +97,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
   each one's title, position, and duration in `state/recentDetails` (written on
   `Player::fileLeft`), and the start screen lists them. mpv's watch-later files
   do the resuming; these positions are only for show.
+- **Playlist.** Rows are rebuilt whenever mpv reports the playlist, so dragging
+  one belongs to the panel, not the row, and follows mpv's entry `id`. After a
+  drop the rows hold their new places until mpv confirms the move.
 - **Screen awake.** While a video plays, `Desktop::setAwake` tags the window
   `noidle` through hyprctl, which Omarchy's Hyprland rules turn into an idle
   inhibitor. libmpv leaves this to the app, and D-Bus inhibits may be ignored
