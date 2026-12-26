@@ -285,6 +285,8 @@ void Player::handleEvent(const mpv_event &event) {
     case MPV_EVENT_START_FILE: {
         qCInfo(lcTiming, "start file at %lld", QDateTime::currentMSecsSinceEpoch());
         m_endedAtEof = false;
+        m_loaded = false;
+        m_lastPosition = m_lastDuration = 0;
         m_secondChosen = false;
         m_subtitleQueue.clear();
         m_announceSubtitle = false;
@@ -298,6 +300,7 @@ void Player::handleEvent(const mpv_event &event) {
     case MPV_EVENT_FILE_LOADED:
         qCInfo(lcTiming, "file loaded at %lld", QDateTime::currentMSecsSinceEpoch());
         setOpening(false);
+        m_loaded = true;
         // Back on the file that was playing, the error stays up to say why.
         if (!m_restoring)
             clearError();
@@ -342,6 +345,12 @@ void Player::handleEvent(const mpv_event &event) {
             // Watched to the end, so next time it starts from the top.
             sendCommand({"delete-watch-later-config", m_path.toUtf8()});
             m_endedAtEof = true;
+        }
+        if (m_loaded) {
+            m_loaded = false;
+            const bool done = end->reason == MPV_END_FILE_REASON_EOF
+                              || (m_lastDuration > 0 && m_lastPosition > m_lastDuration - 5);
+            emit fileLeft(m_path, done ? 0 : m_lastPosition, m_lastDuration);
         }
         break;
     }
@@ -403,8 +412,16 @@ void Player::handleProperty(quint64 id, const QVariant &value) {
         if (!value.toString().isEmpty())
             update(m_path, value.toString(), &Player::pathChanged);
         break;
-    case TimePos: update(m_position, value.toDouble(), &Player::positionChanged); break;
-    case Duration: update(m_duration, value.toDouble(), &Player::durationChanged); break;
+    case TimePos:
+        if (value.isValid())
+            m_lastPosition = value.toDouble();
+        update(m_position, value.toDouble(), &Player::positionChanged);
+        break;
+    case Duration:
+        if (value.isValid())
+            m_lastDuration = value.toDouble();
+        update(m_duration, value.toDouble(), &Player::durationChanged);
+        break;
     case Seekable: update(m_seekable, value.toBool(), &Player::seekableChanged); break;
     case Volume: update(m_volume, value.toDouble(), &Player::volumeChanged); break;
     case Mute: update(m_muted, value.toBool(), &Player::mutedChanged); break;

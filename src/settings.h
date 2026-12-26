@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QSettings>
 #include <QStringList>
 #include <QVariantMap>
@@ -23,6 +24,11 @@ class Settings : public QObject {
     Q_PROPERTY(bool defaultPlayer READ defaultPlayer NOTIFY defaultPlayerChanged)
     Q_PROPERTY(QString defaultPlayerError READ defaultPlayerError NOTIFY defaultPlayerChanged)
 
+    // What was played last, newest first: { path, title, position, duration }.
+    // Files that aren't there now (deleted, or on a drive that's away) are
+    // left out.
+    Q_PROPERTY(QVariantList recent READ recent NOTIFY recentChanged)
+
 public:
     struct Spec {
         QString key;
@@ -34,6 +40,7 @@ public:
 
     // file is for tests; the app stores in ~/.config/omaplayer/omaplayer.conf.
     Settings(Player *player, Actions *actions, const QString &file = {}, QObject *parent = nullptr);
+    ~Settings() override;
 
     static const QList<Spec> &specs();
 
@@ -65,6 +72,9 @@ public:
     // Every setting and key back to how it came, undoable until the page closes.
     Q_INVOKABLE void resetAll();
     Q_INVOKABLE QString lastFile() const;
+    QVariantList recent() const;
+    Q_INVOKABLE void forgetRecent(const QString &path);
+    Q_INVOKABLE void clearRecent();
     // Whether install.sh set up omarchy-update to update OmaPlayer too.
     Q_INVOKABLE static bool updatesWithOmarchy();
 
@@ -79,8 +89,14 @@ public:
 signals:
     void changed();
     void defaultPlayerChanged();
+    void recentChanged();
 
 private:
+    void remember(const QString &path);
+    void rememberDetails(const QString &path, const QVariantMap &details);
+    QVariantMap recentDetails() const;
+    void storeRecent(const QStringList &paths, const QVariantMap &details);
+    void findMissing();
     static const Spec *find(const QString &key);
     static QVariant normalize(const Spec &spec, const QVariant &value);
     void apply(const QString &key);
@@ -96,4 +112,5 @@ private:
     bool m_defaultPlayer = false;
     QString m_defaultPlayerError;
     QHash<QString, QStringList> m_sessionBindings;
+    QSet<QString> m_missing;
 };

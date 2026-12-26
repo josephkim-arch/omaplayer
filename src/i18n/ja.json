@@ -367,5 +367,8 @@
   "Opening…": "読み込み中…",
   "audio %1 s": "音声 %1秒",
   "Buffering…": "バッファリング中…",
-  "Buffering… %1%": "バッファリング中… %1%"
+  "Buffering… %1%": "バッファリング中… %1%",
+  "Recent files": "最近のファイル",
+  "Clear": "消去",
+  "The start screen lists what you played last.": "スタート画面に最近再生したファイルを表示します。"
 }

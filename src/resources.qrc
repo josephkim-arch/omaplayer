@@ -16,6 +16,7 @@
         <file alias="Osd.qml">Osd.qml</file>
         <file alias="PlaybackInfo.qml">PlaybackInfo.qml</file>
         <file alias="PlaylistPanel.qml">PlaylistPanel.qml</file>
+        <file alias="RecentFile.qml">RecentFile.qml</file>
         <file alias="SeekBar.qml">SeekBar.qml</file>
         <file alias="SettingField.qml">SettingField.qml</file>
         <file alias="SettingMenu.qml">SettingMenu.qml</file>

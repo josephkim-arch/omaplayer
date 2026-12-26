@@ -696,6 +696,67 @@ private slots:
         QCOMPARE(player.buffered(), 0.0);
     }
 
+    void recentFilesKeepTheirPlace()
+    {
+        QTemporaryDir dir;
+        const QString first = makeClip(dir.filePath("first.mkv"), 20);
+        const QString second = makeClip(dir.filePath("second.mkv"), 20);
+        const QString file = dir.filePath("settings.conf");
+        auto entry = [](const Settings &settings, int index) { return settings.recent().value(index).toMap(); };
+        {
+            Player player(Player::Output::None);
+            Actions actions(&player);
+            Settings settings(&player, &actions, file);
+            settings.set("playback/folderPlaylist", false);
+            QVERIFY(settings.recent().isEmpty());
+
+            QVERIFY(loadPaused(player, first));
+            player.seekTo(6, true);
+            QTRY_VERIFY(qAbs(player.position() - 6) < 0.2);
+            QVERIFY(loadPaused(player, second));
+            QTRY_COMPARE(settings.recent().size(), 2);
+            QCOMPARE(entry(settings, 0).value("path").toString(), second);
+            QCOMPARE(entry(settings, 1).value("path").toString(), first);
+            QTRY_VERIFY(qAbs(entry(settings, 1).value("position").toDouble() - 6) < 0.3);
+            QVERIFY(qAbs(entry(settings, 1).value("duration").toDouble() - 20) < 0.5);
+
+            // Stopped in its last seconds, it starts from the top.
+            player.seekTo(18, true);
+            QTRY_VERIFY(qAbs(player.position() - 18) < 0.2);
+            player.stop();
+            QTRY_VERIFY(player.idle());
+            QTRY_VERIFY(entry(settings, 0).value("duration").toDouble() > 19);
+            QCOMPARE(entry(settings, 0).value("position").toDouble(), 0.0);
+
+            // Closing the window keeps the place too.
+            QVERIFY(loadPaused(player, second));
+            player.seekTo(9, true);
+            QTRY_VERIFY(qAbs(player.position() - 9) < 0.2);
+        }
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        Settings settings(&player, &actions, file);
+        QCOMPARE(settings.recent().size(), 2);
+        QVERIFY(qAbs(entry(settings, 0).value("position").toDouble() - 9) < 0.3);
+
+        settings.set("playback/recent", false);
+        QVERIFY(settings.recent().isEmpty());
+        settings.set("playback/recent", true);
+        QCOMPARE(settings.recent().size(), 2);
+
+        // A file that's gone isn't offered.
+        QVERIFY(QFile::remove(first));
+        {
+            Settings later(&player, &actions, file);
+            QTRY_COMPARE(later.recent().size(), 1);
+        }
+        settings.forgetRecent(second);
+        QCOMPARE(settings.lastFile(), first);
+        settings.clearRecent();
+        QVERIFY(settings.recent().isEmpty());
+        QCOMPARE(settings.lastFile(), QString());
+    }
+
     void screenshotsSaveAndCopy()
     {
         QTemporaryDir dir;

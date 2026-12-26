@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The empty window is the cheat sheet: the mark, a terminal cursor, and every
-// shortcut in the current layout, grouped as in the menu.
+// The empty window: the mark, a terminal cursor, what was played last, and the
+// cheat sheet, every shortcut in the current layout, grouped as in the menu.
 Rectangle {
     id: idle
 
@@ -11,6 +11,10 @@ Rectangle {
     readonly property int columns: width > 1120 ? 3 : width > 760 ? 2 : 1
     // One blink drives both cursors, the mark's and the name's, like a terminal.
     property bool cursorOn: true
+    // Two rows of recent files, in the cheat sheet's own columns.
+    readonly property var recent: settings.recent.slice(0, columns === 1 ? 3 : columns * 2)
+
+    signal picked(string path)
 
     Timer {
         interval: 530
@@ -26,6 +30,9 @@ Rectangle {
         contentHeight: Math.max(height, page.implicitHeight + 64)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        // The wheel scrolls when there's more than fits; presses go through.
+        interactive: contentHeight > height
+        acceptedButtons: Qt.NoButton
 
         ColumnLayout {
             id: page
@@ -65,9 +72,61 @@ Rectangle {
                 }
             }
 
+            RowLayout {
+                visible: idle.recent.length > 0
+                Layout.fillWidth: true
+                Layout.topMargin: 36
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Recent files")
+                    color: theme.stageMuted
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 1.4
+                }
+                Label {
+                    text: qsTr("Clear")
+                    color: clearMouse.containsMouse ? theme.stageForeground : theme.stageMuted
+                    font.pixelSize: 11
+
+                    MouseArea {
+                        id: clearMouse
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: settings.clearRecent()
+                    }
+                }
+            }
+
+            GridLayout {
+                visible: idle.recent.length > 0
+                Layout.fillWidth: true
+                // The rows' own padding hangs outside, so names line up with
+                // the shortcuts below.
+                Layout.leftMargin: -10
+                Layout.rightMargin: -10
+                Layout.topMargin: 4
+                columns: idle.columns
+                columnSpacing: 20
+                rowSpacing: 4
+                uniformCellWidths: true
+
+                Repeater {
+                    model: idle.recent
+                    delegate: RecentFile {
+                        Layout.fillWidth: true
+                        onPicked: (path) => idle.picked(path)
+                    }
+                }
+            }
+
             GridLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 40
+                Layout.topMargin: idle.recent.length > 0 ? 28 : 40
                 columns: idle.columns
                 columnSpacing: 40
                 rowSpacing: 26

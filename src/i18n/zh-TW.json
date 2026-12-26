@@ -367,5 +367,8 @@
   "Opening…": "正在開啟…",
   "audio %1 s": "音訊 %1 秒",
   "Buffering…": "正在緩衝…",
-  "Buffering… %1%": "正在緩衝… %1%"
+  "Buffering… %1%": "正在緩衝… %1%",
+  "Recent files": "最近的檔案",
+  "Clear": "清除",
+  "The start screen lists what you played last.": "在起始畫面列出最近播放的檔案。"
 }

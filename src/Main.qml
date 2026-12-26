@@ -411,12 +411,6 @@ ApplicationWindow {
             onHeightChanged: sync()
             Component.onCompleted: sync()
 
-            Loader {
-                anchors.fill: parent
-                active: player.idle && !player.opening
-                sourceComponent: IdleScreen {}
-            }
-
             Buffering {
                 anchors.centerIn: parent
             }
@@ -431,7 +425,10 @@ ApplicationWindow {
 
             anchors.fill: parent
             hoverEnabled: true
-            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            // A double-click on a recent file opens it with the first press;
+            // the second isn't meant for the picture that takes its place.
+            acceptedButtons: justPicked.running ? Qt.RightButton | Qt.MiddleButton
+                                                : Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             cursorShape: win.pointerActive || player.idle || player.paused ? Qt.ArrowCursor : Qt.BlankCursor
 
             onPositionChanged: (mouse) => {
@@ -485,6 +482,24 @@ ApplicationWindow {
                     wheelDelta -= wheelDelta > 0 ? 120 : -120;
                 }
             }
+        }
+
+        // Over the mouse area, so its recent files can be clicked; everything
+        // else on it lets the mouse through.
+        Loader {
+            anchors.fill: videoArea
+            active: player.idle && !player.opening
+            sourceComponent: IdleScreen {
+                onPicked: (path) => {
+                    justPicked.restart();
+                    player.openPaths([path]);
+                }
+            }
+        }
+
+        Timer {
+            id: justPicked
+            interval: Application.styleHints.mouseDoubleClickInterval
         }
 
         DropArea {

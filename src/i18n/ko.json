@@ -367,5 +367,8 @@
   "Opening…": "여는 중…",
   "audio %1 s": "오디오 %1초",
   "Buffering…": "버퍼링 중…",
-  "Buffering… %1%": "버퍼링 중… %1%"
+  "Buffering… %1%": "버퍼링 중… %1%",
+  "Recent files": "최근 파일",
+  "Clear": "지우기",
+  "The start screen lists what you played last.": "시작 화면에 최근 재생한 파일을 보여줍니다."
 }

@@ -165,6 +165,9 @@ signals:
     void tracksChanged();
     void errorChanged();
     void fileLoaded();
+    // A file that had been playing is gone, and where it stood; 0 once it
+    // was watched to the end.
+    void fileLeft(const QString &path, double position, double duration);
     // Playback picked up again after a seek (or at a file's start).
     void seeked();
     // The last file played to its end and nothing more is queued.
@@ -238,6 +241,10 @@ private:
     QVariantMap m_savedPicture;
     QList<QList<QByteArray>> m_subtitleQueue;
     bool m_announceSubtitle = false;
+    // Where the file playing now has got to, kept as mpv takes it away.
+    bool m_loaded = false;
+    double m_lastPosition = 0;
+    double m_lastDuration = 0;
     // What to go back to when something opened from the clipboard won't play.
     QString m_fallbackPath;
     double m_fallbackPosition = 0;

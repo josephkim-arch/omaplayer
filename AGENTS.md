@@ -52,7 +52,7 @@ src/desktop.{h,cpp}      the window on Hyprland: picture in picture, the noidle 
 src/Main.qml             the window: layout, shortcuts, mouse, OSD wording
 src/*.qml                one component per file (ControlBar, SeekBar, Osd, IdleScreen,
                          PlaylistPanel, PlaybackInfo, MasterMenu, ShortcutSheet, SettingsPage,
-                         GoToTime, Buffering, Card…)
+                         GoToTime, Buffering, RecentFile, Card…)
 src/resources.qrc        every QML file, icon, and catalog, compiled in
 tests/                   Qt Test suite, offscreen
 pkgbuild/                PKGBUILD, .desktop, icon
@@ -92,6 +92,10 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - **One window.** The first instance listens on a local socket
   (`omaplayer-<uid>`); later launches with files hand them over and exit,
   unless Settings › Playback says to open a new window each time.
+- **Recent files.** `Settings` keeps the last ten under `state/recent`, with
+  each one's title, position, and duration in `state/recentDetails` (written on
+  `Player::fileLeft`), and the start screen lists them. mpv's watch-later files
+  do the resuming; these positions are only for show.
 - **Screen awake.** While a video plays, `Desktop::setAwake` tags the window
   `noidle` through hyprctl, which Omarchy's Hyprland rules turn into an idle
   inhibitor. libmpv leaves this to the app, and D-Bus inhibits may be ignored
