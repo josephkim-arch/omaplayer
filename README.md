@@ -1,21 +1,24 @@
 <div align="center">
 
-<img src="pkgbuild/omaplayer.svg" width="88" alt="">
+<img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/pkgbuild/omaplayer.svg" width="88" alt="">
 
 # OmaPlayer
-<br> <br>
+
+<br>
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.svg">
-  <img src="docs/hero-light.svg" width="860" alt="Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Omarchy: OmaPlayer.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/hero-light.svg">
+  <img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/hero-light.svg" width="860" alt="Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Omarchy: OmaPlayer.">
 </picture>
 
 <br><br>
 
-<img src="docs/screenshots/hero.webp" alt="OmaPlayer's start screen, every shortcut at a glance, over the Starship theme">
+<img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/screenshots/hero.webp" alt="OmaPlayer's start screen, every shortcut at a glance, over the Starship theme">
 
 <br><br>
 
-<a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4"><img src="docs/demo.webp" width="860" alt="OmaPlayer in motion: the right-click menu, subtitles in four legacy encodings, live theme switching, and picture in picture"></a>
+<a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4"><img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/demo.webp" width="860" alt="OmaPlayer in motion: the right-click menu, subtitles in four legacy encodings, live theme switching, and picture in picture"></a>
 
 <b> Highlights. The full demo, with sound (72 s) <br> <a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4">omaplayer-demo.mp4</a> </b>
 
