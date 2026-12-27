@@ -1,24 +1,24 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/pkgbuild/omaplayer.svg" width="88" alt="">
+<img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/pkgbuild/omaplayer.svg" width="88" alt="">
 
 # OmaPlayer
 
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/hero-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/hero-light.svg">
-  <img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/hero-light.svg" width="860" alt="Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Omarchy: OmaPlayer.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/hero-light.svg">
+  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/hero-light.svg" width="860" alt="Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Omarchy: OmaPlayer.">
 </picture>
 
 <br><br>
 
-<img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/screenshots/hero.webp" alt="OmaPlayer's start screen, every shortcut at a glance, over the Starship theme">
+<img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/hero.webp" alt="OmaPlayer's start screen, every shortcut at a glance, over the Starship theme">
 
 <br><br>
 
-<a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4"><img src="https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/docs/demo.webp" width="860" alt="OmaPlayer in motion: the right-click menu, subtitles in four legacy encodings, live theme switching, and picture in picture"></a>
+<a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/demo.webp" width="860" alt="OmaPlayer in motion: the right-click menu, subtitles in four legacy encodings, live theme switching, and picture in picture"></a>
 
 <b> Highlights. The full demo, with sound (72 s) <br> <a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.0.0/omaplayer-demo.mp4">omaplayer-demo.mp4</a> </b>
 
@@ -52,7 +52,7 @@ had, doesn't run here.
 - **Speaks your language:** English, 한국어, 日本語, 简体中文, 繁體中文.
 
 <p align="center">
-  <img src="docs/screenshots/playback.webp" alt="OmaPlayer playing an interview, tiled beside btop, fastfetch, and Neovim">
+  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/playback.webp" alt="OmaPlayer playing an interview, tiled beside btop, fastfetch, and Neovim">
 </p>
 
 ## Install
@@ -91,16 +91,16 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 한글 자막 지원됩니다 · 日本語字幕に対応 · 支持简体中文字幕 · 支援繁體中文字幕
 
 <p align="center">
-  <img src="docs/screenshots/shot-subtitles.webp" width="820" alt="Subtitle settings: languages, a second subtitle, and text encoding">
+  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-subtitles.webp" width="820" alt="Subtitle settings: languages, a second subtitle, and text encoding">
 </p>
 <p align="center">
-  <img src="docs/screenshots/shot-info.webp" width="820" alt="Playback info drawn on the picture, PotPlayer style">
+  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-info.webp" width="820" alt="Playback info drawn on the picture, PotPlayer style">
 </p>
 <p align="center">
-  <img src="docs/screenshots/shot-keyboard.webp" width="820" alt="Every key can be rebound">
+  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-keyboard.webp" width="820" alt="Every key can be rebound">
 </p>
 <p align="center">
-  <img src="docs/screenshots/shot-language.webp" width="820" alt="Language settings">
+  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-language.webp" width="820" alt="Language settings">
 </p>
 
 ## Keys
