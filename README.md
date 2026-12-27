@@ -60,7 +60,7 @@ had, doesn't run here.
 Copy and paste this into a terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
+curl -fsSL https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/install.sh | bash
 ```
 
 It installs the prebuilt package from the
