@@ -60,6 +60,12 @@ had, doesn't run here.
 Copy and paste this into a terminal:
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
+```
+
+If GitHub's raw CDN returns an error (e.g. `503`), use the jsDelivr mirror:
+
+```sh
 curl -fsSL https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/install.sh | bash
 ```
 
