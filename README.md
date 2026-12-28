@@ -83,8 +83,7 @@ Rebind keys or switch to the mpv layout in **Settings → Keyboard**.
 
 </details>
 
-<details>
-<summary>More screenshots</summary>
+## Screenshots
 
 <p align="center">
   <a href="docs/screenshots/shot-subtitles.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/shot-subtitles.webp" width="49%" alt="Subtitle settings with two tracks"></a>
@@ -93,8 +92,6 @@ Rebind keys or switch to the mpv layout in **Settings → Keyboard**.
   <a href="docs/screenshots/shot-keyboard.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/shot-keyboard.webp" width="49%" alt="Keyboard layouts and editable shortcuts"></a>
   <a href="docs/screenshots/shot-language.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/shot-language.webp" width="49%" alt="Interface language settings"></a>
 </p>
-
-</details>
 
 ## Tested across Linux
 
