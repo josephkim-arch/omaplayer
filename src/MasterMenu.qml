@@ -9,6 +9,7 @@ import "Format.js" as Format
 // under a divider, instead of in a submenu.
 SubMenu {
     id: master
+    required property bool canSizeVideo
 
     // The actions that start a new run of related ones, set off by a line.
     readonly property var sections: ["playlist", "stop",
@@ -16,7 +17,7 @@ SubMenu {
                                      "seek-start", "chapter-previous",
                                      "next-subtitle", "sub-line-previous", "sub-earlier", "sub-up",
                                      "screenshot", "aspect", "picture-reset",
-                                     "volume-up", "next-audio", "normalize"]
+                                     "volume-up", "next-audio", "normalize", "window-size-50"]
     function tracks(type) {
         return player.tracks.filter(function (track) { return track.type === type; }).map(function (track) {
             return { id: track.id, label: Format.trackLabel(track, qsTr("Track %1").arg(track.id)) };
@@ -47,6 +48,7 @@ SubMenu {
                     required property var modelData
                     text: modelData.text
                     actionId: modelData.id
+                    enabled: !actionId.startsWith("window-size-") || master.canSizeVideo
                     startsSection: master.sections.indexOf(modelData.id) >= 0
                     keyLabel: modelData.keyLabels.length > 0 ? modelData.keyLabels[0] : ""
                 }

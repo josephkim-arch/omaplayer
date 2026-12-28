@@ -20,13 +20,22 @@ public:
     explicit Desktop(QObject *parent = nullptr, const QString &hyprctl = QStringLiteral("hyprctl"));
     ~Desktop() override;
 
-    void setWindow(QWindow *window) { m_window = window; }
+    void setWindow(QWindow *window) {
+        m_window = window;
+        m_normalMinimum = window ? window->minimumSize() : QSize();
+    }
     bool available() const { return !m_hyprctl.isEmpty() || m_window; }
     bool pictureInPicture() const { return m_pictureInPicture; }
 
     // Pops the window out to a pinned, floating corner of its monitor, sized
     // for a picture of this aspect (width / height), or puts it back.
     Q_INVOKABLE void setPictureInPicture(bool on, double aspect = 16.0 / 9.0);
+    // Scale the picture in physical pixels. The bar and playlist sit outside it.
+    // On Hyprland, tiling remains entirely under the compositor's control.
+    Q_INVOKABLE int resizeVideo(QSize video, int percent, int barHeight, bool playlist);
+    Q_INVOKABLE static int playlistWidth(int width);
+    static QRect workArea(const QJsonObject &monitor);
+    static QSize videoWindowSize(QSize video, double scale, QSize available, int barHeight, bool playlist);
     // Inhibit idle while a video plays.
     void setAwake(bool awake);
 
@@ -36,6 +45,7 @@ public:
 
 signals:
     void pictureInPictureChanged();
+    void resizeBlockedByTiling(bool omarchy);
 
 private:
     QString m_hyprctl;
@@ -44,11 +54,12 @@ private:
     QDBusPendingCallWatcher *m_inhibit = nullptr;
     QPointer<QWindow> m_window;
     QRect m_geometry;
-    QSize m_minimum;
+    QSize m_minimum, m_normalMinimum;
     Qt::WindowFlags m_flags;
     Qt::WindowState m_state = Qt::WindowNoState;
 
     bool hyprlandPictureInPicture(bool on, double aspect);
+    void placeFloating(const QString &window, const QRect &target) const;
     void inhibitIdle(bool gnome);
     QJsonObject client() const;
     QJsonObject monitor(int id) const;

@@ -8,6 +8,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QProcess>
@@ -237,8 +238,17 @@ private slots:
         Actions actions(&player);
         QCOMPARE(actions.shortcut("seek-back"), QString("←"));
         QCOMPARE(actions.shortcut("fullscreen"), QString("Enter"));
+        for (int key = 1; key <= 4; ++key) {
+            const QString id = QString("window-size-%1").arg(50 * key);
+            QCOMPARE(actions.idForKey(QString::number(key)), id);
+            QCOMPARE(actions.text(id), QString("Window Size %1%").arg(50 * key));
+        }
         QCOMPARE(actions.shortcut("frame-forward"), QString("F"));
         actions.setKeymap("mpv");
+        QCOMPARE(actions.idForKey("1"), QString("contrast-down"));
+        QCOMPARE(actions.idForKey("2"), QString("contrast-up"));
+        QCOMPARE(actions.idForKey("3"), QString("brightness-down"));
+        QCOMPARE(actions.idForKey("4"), QString("brightness-up"));
         QCOMPARE(actions.shortcut("frame-forward"), QString("."));
         QCOMPARE(actions.shortcut("undo-seek"), QString("Shift+Backspace"));
         actions.setKeymap("nonsense");
@@ -2024,6 +2034,108 @@ private slots:
         QTRY_VERIFY(player.idle());
         call("PlayPause");
         QTRY_VERIFY(!player.idle() && !player.paused());
+    }
+
+    void windowSizeFollowsVideoPixels()
+    {
+        const QSize hd(1920, 1080), available(2400, 1324);
+        QCOMPARE(Desktop::videoWindowSize(hd, 0.5, available, 64, false), QSize(960, 604));
+        QCOMPARE(Desktop::videoWindowSize(hd, 1.0, available, 0, false), hd);
+        QCOMPARE(Desktop::videoWindowSize(hd, 1.0 / 1.6, available, 64, false), QSize(1200, 739));
+        QCOMPARE(Desktop::videoWindowSize(hd, 1.5 / 1.6, available, 64, true), QSize(2140, 1077));
+        QCOMPARE(Desktop::videoWindowSize(hd, 2.0, available, 64, false), QSize(2240, 1324));
+        QCOMPARE(Desktop::videoWindowSize({720, 1280}, 1.0, {1366, 784}, 64, false), QSize(405, 784));
+        const auto small = Desktop::videoWindowSize({800, 450}, 0.5, available, 64, true);
+        QCOMPARE(small.width() - Desktop::playlistWidth(small.width()), 400);
+        QCOMPARE(small.height(), 289);
+        QVERIFY(Desktop::videoWindowSize({}, 1.0, available, 64, false).isEmpty());
+    }
+
+    void windowSizeRespectsTheMonitor()
+    {
+        const QJsonObject monitor{{"x", -1440}, {"y", 80}, {"width", 3840}, {"height", 2160},
+                                  {"transform", 1}, {"scale", 1.5}, {"reserved", QJsonArray{30, 24, 5, 12}}};
+        QCOMPARE(Desktop::workArea(monitor), QRect(-1410, 104, 1405, 2524));
+        QVERIFY(Desktop::workArea({}).isEmpty());
+    }
+
+    void windowSizeLeavesHyprlandTilesAlone()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString command = dir.filePath("hyprctl");
+        const QByteArray previous = qgetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        const auto restore = qScopeGuard([previous] {
+            if (previous.isNull())
+                qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+            else
+                qputenv("HYPRLAND_INSTANCE_SIGNATURE", previous);
+        });
+        qputenv("HYPRLAND_INSTANCE_SIGNATURE", "test");
+        write(command, R"(#!/bin/sh
+case "$1" in
+  clients) cat "$0.clients" ;;
+  monitors) echo '[{"id":2,"width":3840,"height":2160,"scale":1.6,"reserved":[0,26,0,0]}]' ;;
+  dispatch) echo "$2" >> "$0.log"; echo ok ;;
+esac
+)");
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto client = [&](bool floating) {
+            const QJsonObject self{{"pid", QCoreApplication::applicationPid()}, {"address", "0xabc"},
+                                   {"monitor", 2}, {"at", QJsonArray{100, 100}}, {"size", QJsonArray{900, 680}},
+                                   {"fullscreen", 0}, {"floating", floating}};
+            write(command + ".clients", QJsonDocument(QJsonArray{self}).toJson());
+        };
+        Desktop desktop(nullptr, command);
+        QSignalSpy hint(&desktop, &Desktop::resizeBlockedByTiling);
+        QWindow window;
+        window.setMinimumSize({520, 320});
+        // Qt reports maximized for ordinary tiles on Hyprland.
+        window.setWindowState(Qt::WindowMaximized);
+        desktop.setWindow(&window);
+        QFile log(command + ".log");
+        client(false);
+        for (int percent : {50, 100, 150, 200})
+            QCOMPARE(desktop.resizeVideo({1280, 720}, percent, 64, false), 0);
+        QCOMPARE(hint.size(), 4);
+        QCOMPARE(window.minimumSize(), QSize(520, 320));
+        QVERIFY(!log.exists());
+
+        client(true);
+        window.setWindowState(Qt::WindowNoState);
+        QCOMPARE(desktop.resizeVideo({1280, 720}, 50, 64, false), 50);
+        QCOMPARE(hint.size(), 4);
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const auto calls = log.readAll().trimmed().split('\n');
+        QCOMPARE(calls.size(), 2);
+        for (const auto &call : calls)
+            QVERIFY(call.contains("address:0xabc"));
+        QVERIFY(calls[0].contains("window.resize") && calls[0].contains("x = 400, y = 289"));
+        QVERIFY(calls[1].contains("window.move"));
+    }
+
+    void windowSizeLeavesOtherModesAlone()
+    {
+        Desktop desktop(nullptr, {});
+        QWindow window;
+        window.setGeometry(10, 10, 640, 360);
+        window.setMinimumSize({520, 320});
+        desktop.setWindow(&window);
+        const QSize video(640, 360);
+        QCOMPARE(desktop.resizeVideo({}, 50, 64, false), 0);
+        QCOMPARE(window.size(), video);
+        QCOMPARE(desktop.resizeVideo(video, 50, 64, false), 50);
+        QCOMPARE(window.size(), QSize(320, 244));
+        QCOMPARE(desktop.resizeVideo(video, 100, 64, false), 100);
+        QCOMPARE(window.minimumSize(), QSize(520, 320));
+        desktop.setPictureInPicture(true);
+        const auto pip = window.geometry();
+        QCOMPARE(desktop.resizeVideo(video, 50, 0, false), 0);
+        QCOMPARE(window.geometry(), pip);
+        desktop.setPictureInPicture(false);
+        window.setWindowState(Qt::WindowFullScreen);
+        QCOMPARE(desktop.resizeVideo(video, 50, 0, false), 0);
+        QCOMPARE(window.windowState(), Qt::WindowFullScreen);
     }
 
     // Picture in picture: a third of the monitor, the video's shape, in the

@@ -19,7 +19,7 @@
 </p>
 
 <p>
-  <strong>Just 959 KiB.</strong> The compressed x86-64 Arch package fits under 1 MiB.<br>
+  <strong>Just 965 KiB.</strong> The compressed x86-64 Arch package fits under 1 MiB.<br>
   <a href="#install"><strong>Install OmaPlayer</strong></a> · <a href="#tested-across-linux">How we tested 1.5</a>
 </p>
 
@@ -59,6 +59,14 @@
 
 ## What's new in 1.5
 
+**Window sizing in 1.5.1.** Press **1**, **2**, **3** or **4** for 50%, 100%,
+150% or 200% of the video's native size. At 100%, a 1080p picture gets
+1920 × 1080 pixels even on a scaled display, provided it fits. Larger sizes
+stop at the edge of the work area. On Hyprland, these keys only resize
+floating windows. If the player is tiled, a hint appears at the top left
+and the layout stays put. On Omarchy, press **Super+T** to float the
+window, then press a size key. **Super+T** tiles it again.
+
 **Settings → Appearance** changes the theme and interface font immediately.
 Auto uses Inter, Adwaita Sans or the system sans-serif font, in that order.
 Subtitle fonts stay independent. Pick Tokyo Night or Catppuccin Latte on
@@ -94,7 +102,7 @@ to the current video.
 
 ## Tested across Linux
 
-We built 1.5 against each distro's own Qt and mpv packages on a shared Linux kernel. The **122-test
+We built 1.5.0 against each distro's own Qt and mpv packages on a shared Linux kernel. The **122-test
 suite passed in all nine x86-64 environments**.
 
 | Linux | Versions tested |
@@ -112,6 +120,12 @@ We also ran GNOME 46 and KDE Plasma 6.3 in isolated sessions, each on
 Wayland and X11, and played video on Hyprland with NVIDIA hardware decoding. We checked actual frame
 colors, hit the media keys, searched subtitles and took picture-in-picture
 from fullscreen back to the original window size.
+
+For **1.5.1**, all **131 tests** passed on Omarchy. We tried all four size
+keys in Hyprland's Dwindle layout and verified that the tile stayed put.
+With the player floating at 160% display scaling, the 100% preset gave
+a 1920 × 1080 video exactly 1920 × 1080 pixels, or 1080 × 1920 after a
+quarter turn.
 
 <p align="center">
   <a href="docs/screenshots/gnome.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@v1.5.0/docs/screenshots/gnome.webp" width="49%" alt="OmaPlayer 1.5 playback settings on Ubuntu with GNOME"></a>
@@ -228,6 +242,7 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 | `Ctrl+Enter` · `Ctrl+F6` · `Ctrl+Z` | Fill the screen · next aspect ratio · mirror |
 | `Ctrl+E` / `K` · `Ctrl+C` | Save a screenshot · copy the frame |
 | `Enter` / `Alt+Enter` / `F11` · `Esc` | Fullscreen · leave it |
+| `1` · `2` · `3` · `4` | Windowed video at 50% · 100% · 150% · 200% |
 | `Tab` · `P` | Playback info · picture in picture |
 | `F6` / `Ctrl+L` · `Ctrl+F` | Playlist · find in it |
 | `Shift+Enter` in playlist search | Play the selected entry next |

@@ -140,6 +140,10 @@ const QList<Actions::Spec> &Actions::specs() {
         {"exit-fullscreen", "screen", QT_TRANSLATE_NOOP("Actions", "Exit Fullscreen"), {"Esc"}, {"Esc"}, K::Window, {}, {}},
         {"info", "screen", QT_TRANSLATE_NOOP("Actions", "Playback Info"), {"Tab", "Ctrl+I", "Ctrl+F1"}, {"I"}, K::Window, {}, {}},
         {"picture-in-picture", "screen", QT_TRANSLATE_NOOP("Actions", "Picture in Picture"), {"P"}, {}, K::Window, {}, {}},
+        {"window-size-50", "screen", QT_TRANSLATE_NOOP("Actions", "Window Size"), {"1"}, {}, K::Window, {}, {}, false},
+        {"window-size-100", "screen", QT_TRANSLATE_NOOP("Actions", "Window Size"), {"2"}, {}, K::Window, {}, {}, false},
+        {"window-size-150", "screen", QT_TRANSLATE_NOOP("Actions", "Window Size"), {"3"}, {}, K::Window, {}, {}, false},
+        {"window-size-200", "screen", QT_TRANSLATE_NOOP("Actions", "Window Size"), {"4"}, {}, K::Window, {}, {}, false},
 
         {"menu", "help", QT_TRANSLATE_NOOP("Actions", "Menu"), {"Menu", "Shift+F10"}, {"Menu", "Shift+F10"}, K::Window, {}, {}, false},
         {"settings", "help", QT_TRANSLATE_NOOP("Actions", "Settings…"), {"F5", "Ctrl+,"}, {"Ctrl+,"}, K::Window, {}, {}},
@@ -170,6 +174,8 @@ void Actions::setSeekSteps(int step, int longStep) {
 
 QString Actions::textFor(const Spec &spec) const {
     const QString text = translated(spec.text);
+    if (spec.id.startsWith("window-size-"))
+        return text + " " + spec.id.section('-', -1) + "%";
     if (spec.id == "seek-back" || spec.id == "seek-forward")
         return text.arg(m_seekStep);
     if (spec.id == "seek-back-long" || spec.id == "seek-forward-long")

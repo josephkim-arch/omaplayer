@@ -18,6 +18,12 @@
 Desktop::Desktop(QObject *parent, const QString &hyprctl)
     : QObject(parent), m_hyprctl(qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE") ? QString() : hyprctl) {}
 
+static bool onOmarchy() {
+    static const bool installed = !qEnvironmentVariableIsEmpty("OMARCHY_PATH")
+                               || !QStandardPaths::findExecutable("omarchy").isEmpty();
+    return installed;
+}
+
 Desktop::~Desktop() {
     if (m_inhibit)
         setAwake(false);
@@ -70,15 +76,94 @@ static QRect corner(const QRect &screen, double aspect, QSize minimum = {}) {
     return result;
 }
 
-QRect Desktop::cornerFor(const QJsonObject &monitor, double aspect) {
+static QRect monitorGeometry(const QJsonObject &monitor) {
     const double scale = monitor.value("scale").toDouble(1);
-    const int x = monitor.value("x").toInt(), y = monitor.value("y").toInt();
-    const int width = int(std::lround(monitor.value("width").toInt() / scale));
-    const int height = int(std::lround(monitor.value("height").toInt() / scale));
+    if (!(scale > 0))
+        return {};
+    QSize size(monitor.value("width").toInt(), monitor.value("height").toInt());
+    if (monitor.value("transform").toInt() % 2)
+        size.transpose();
+    return {QPoint(monitor.value("x").toInt(), monitor.value("y").toInt()), size / scale};
+}
+
+QRect Desktop::workArea(const QJsonObject &monitor) {
+    const QRect bounds = monitorGeometry(monitor);
     const QJsonArray reserved = monitor.value("reserved").toArray(); // left, top, right, bottom
-    const int right = reserved.size() == 4 ? reserved[2].toInt() : 0;
-    const int bottom = reserved.size() == 4 ? reserved[3].toInt() : 0;
-    return corner({x, y, width, height}, aspect).translated(-right, -bottom);
+    if (reserved.size() != 4)
+        return bounds;
+    return bounds.adjusted(reserved[0].toInt(), reserved[1].toInt(), -reserved[2].toInt(), -reserved[3].toInt());
+}
+
+QRect Desktop::cornerFor(const QJsonObject &monitor, double aspect) {
+    const QRect screen = monitorGeometry(monitor);
+    return corner(screen, aspect).translated(workArea(monitor).bottomRight() - screen.bottomRight());
+}
+
+static constexpr int maxPlaylistWidth = 340;
+static constexpr double playlistShare = 0.38;
+
+int Desktop::playlistWidth(int width) {
+    return qMin(maxPlaylistWidth, qRound(width * playlistShare));
+}
+
+QSize Desktop::videoWindowSize(QSize video, double scale, QSize available, int barHeight, bool playlist) {
+    const int maxWidth = available.width() - (playlist ? playlistWidth(available.width()) : 0);
+    const int maxHeight = available.height() - barHeight;
+    if (video.isEmpty() || scale <= 0 || maxWidth <= 0 || maxHeight <= 0)
+        return {};
+    scale = qMin(scale, qMin(double(maxWidth) / video.width(), double(maxHeight) / video.height()));
+    QSize size = video * scale;
+    // Invert the sidebar's share of the final window, not the previous one.
+    if (playlist)
+        size.rwidth() += qMin(maxPlaylistWidth, qRound(size.width() * playlistShare / (1 - playlistShare)));
+    size.rheight() += barHeight;
+    return size.expandedTo({240, 135}).boundedTo(available);
+}
+
+int Desktop::resizeVideo(QSize video, int percent, int barHeight, bool playlist) {
+    if (!m_window || !m_window->screen() || video.isEmpty() || m_pictureInPicture
+        || m_window->windowState() == Qt::WindowFullScreen)
+        return 0;
+    QRect area = m_window->screen()->availableGeometry();
+    QPoint center = m_window->geometry().center();
+    double ratio = m_window->devicePixelRatio();
+    QString window;
+    if (!m_hyprctl.isEmpty()) {
+        const auto self = client();
+        const auto address = self.value("address").toString();
+        if (address.isEmpty() || self.value("fullscreen").toInt() != 0)
+            return 0;
+        if (!self.value("floating").toBool()) {
+            emit resizeBlockedByTiling(onOmarchy());
+            return 0;
+        }
+        window = "address:" + address;
+        const auto at = self.value("at").toArray(), size = self.value("size").toArray();
+        if (at.size() != 2 || size.size() != 2)
+            return 0;
+        center = QRect(at[0].toInt(), at[1].toInt(), size[0].toInt(), size[1].toInt()).center();
+        const auto output = monitor(self.value("monitor").toInt());
+        area = workArea(output);
+        ratio = output.value("scale").toDouble(1);
+    }
+    // Allow a little space for borders even at the largest preset.
+    area.adjust(6, 6, -6, -6);
+    if (area.isEmpty() || ratio <= 0)
+        return 0;
+    const auto size = videoWindowSize(video, percent / (100.0 * ratio), area.size(), barHeight, playlist);
+    if (size.isEmpty())
+        return 0;
+    QRect target(QPoint(), size);
+    target.moveCenter(center);
+    target.moveLeft(qBound(area.left(), target.left(), area.right() - size.width() + 1));
+    target.moveTop(qBound(area.top(), target.top(), area.bottom() - size.height() + 1));
+    m_window->setMinimumSize(m_normalMinimum.boundedTo(size));
+    if (window.isEmpty())
+        m_window->setGeometry(target);
+    else
+        placeFloating(window, target);
+    const int width = size.width() - (playlist ? playlistWidth(size.width()) : 0);
+    return qRound(100 * ratio * qMin(double(width) / video.width(), double(size.height() - barHeight) / video.height()));
 }
 
 void Desktop::setPictureInPicture(bool on, double aspect) {
@@ -148,6 +233,13 @@ void Desktop::setPictureInPicture(bool on, double aspect) {
     emit pictureInPictureChanged();
 }
 
+void Desktop::placeFloating(const QString &window, const QRect &target) const {
+    dispatch(QString("hl.dsp.window.resize({ window = \"%1\", x = %2, y = %3 })").arg(window).arg(target.width()).arg(target.height()),
+             {"resizewindowpixel", QString("exact %1 %2,%3").arg(target.width()).arg(target.height()).arg(window)});
+    dispatch(QString("hl.dsp.window.move({ window = \"%1\", x = %2, y = %3 })").arg(window).arg(target.x()).arg(target.y()),
+             {"movewindowpixel", QString("exact %1 %2,%3").arg(target.x()).arg(target.y()).arg(window)});
+}
+
 bool Desktop::hyprlandPictureInPicture(bool on, double aspect) {
     const QJsonObject self = client();
     const QString address = self.value("address").toString();
@@ -158,10 +250,7 @@ bool Desktop::hyprlandPictureInPicture(bool on, double aspect) {
         const QRect corner = cornerFor(monitor(self.value("monitor").toInt()), aspect);
         if (!self.value("floating").toBool())
             dispatch(QString("hl.dsp.window.float({ window = \"%1\", action = \"on\" })").arg(window), {"setfloating", window});
-        dispatch(QString("hl.dsp.window.resize({ window = \"%1\", x = %2, y = %3 })").arg(window).arg(corner.width()).arg(corner.height()),
-                 {"resizewindowpixel", QString("exact %1 %2,%3").arg(corner.width()).arg(corner.height()).arg(window)});
-        dispatch(QString("hl.dsp.window.move({ window = \"%1\", x = %2, y = %3 })").arg(window).arg(corner.x()).arg(corner.y()),
-                 {"movewindowpixel", QString("exact %1 %2,%3").arg(corner.x()).arg(corner.y()).arg(window)});
+        placeFloating(window, corner);
         if (!self.value("pinned").toBool())
             dispatch(QString("hl.dsp.window.pin({ window = \"%1\" })").arg(window), {"pin", window});
         dispatch(QString("hl.dsp.window.alter_zorder({ window = \"%1\", mode = \"top\" })").arg(window), {"alterzorder", "top," + window});
@@ -229,9 +318,7 @@ void Desktop::setAwake(bool awake) {
     m_awake = awake;
     // Omarchy ships a rule for the noidle tag. On plain Hyprland the tag
     // alone has no effect, so use the portal just as on other desktops.
-    static const bool omarchy = !qEnvironmentVariableIsEmpty("OMARCHY_PATH")
-                             || !QStandardPaths::findExecutable("omarchy").isEmpty();
-    if (m_hyprctl.isEmpty() || !omarchy) {
+    if (m_hyprctl.isEmpty() || !onOmarchy()) {
         if (awake) {
             static const bool gnome = qEnvironmentVariable("XDG_CURRENT_DESKTOP")
                                           .split(':').contains("GNOME", Qt::CaseInsensitive);

@@ -36,6 +36,8 @@ ApplicationWindow {
     }
 
     readonly property bool fullscreen: visibility === Window.FullScreen
+    readonly property bool canSizeVideo: !fullscreen && !desktop.pictureInPicture && !player.idle
+                                         && !music.active && player.videoSize.width > 0 && player.videoSize.height > 0
     // Windowed, the controls dock under the picture; in
     // fullscreen they float over it and step aside while you watch.
     readonly property bool docked: !fullscreen && !desktop.pictureInPicture && settings.values["interface/controls"] !== "floating"
@@ -99,6 +101,21 @@ ApplicationWindow {
     }
 
     function runWindowAction(id) {
+        if (id.startsWith("window-size-")) {
+            if (win.canSizeVideo) {
+                var picture = player.videoSize;
+                // GPU output can leave rotation to the renderer.
+                if (Math.abs(Number(player.get("video-out-params/rotate"))) % 180 === 90)
+                    picture = Qt.size(picture.height, picture.width);
+                var percent = desktop.resizeVideo(picture, Number(id.split("-").pop()),
+                                                  win.docked ? controlBar.height : 0, win.playlistVisible);
+                if (percent > 0) {
+                    osd.kind = "window-size";
+                    osd.show({ label: qsTr("Window Size"), value: percent + "%" });
+                }
+            }
+            return;
+        }
         switch (id) {
         case "open-file":
             picker.openMedia();
@@ -447,6 +464,16 @@ ApplicationWindow {
     }
 
     Connections {
+        target: desktop
+        function onResizeBlockedByTiling(omarchy) {
+            osd.kind = "window-size";
+            osd.show({ label: qsTr("Tiled"),
+                       value: omarchy ? qsTr("Press Super+T to float") : qsTr("Float the window to resize"),
+                       duration: 2600 });
+        }
+    }
+
+    Connections {
         target: player
         function onOsd(kind) { win.showOsd(kind); }
         function onOpeningChanged() {
@@ -475,7 +502,8 @@ ApplicationWindow {
             sequences: win.typing ? modelData.keys.filter(function (key) { return /^(F\d+|Alt\+.+|Ctrl\+(?![ACVXYZ]$)[A-Z])$/.test(key); })
                                   : modelData.keys
             context: Qt.ApplicationShortcut
-            autoRepeat: !["bookmark-toggle", "undo-seek", "save-clip", "save-recent", "sub-line-loop"].includes(modelData.id)
+            autoRepeat: !modelData.id.startsWith("window-size-")
+                        && !["bookmark-toggle", "undo-seek", "save-clip", "save-recent", "sub-line-loop"].includes(modelData.id)
             enabled: !win.menuOpen && !win.settingsOpen && !win.goToOpen && !win.pickerOpen
                      && !win.sceneOpen && !win.subtitleSearchOpen
                      && (!win.sheetOpen || modelData.id === "shortcuts" || modelData.id === "quit")
@@ -740,7 +768,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: win.docked ? controlBar.top : parent.bottom
-            width: Math.min(340, root.width * 0.38)
+            width: desktop.playlistWidth(root.width)
             sourceComponent: PlaylistPanel {
                 onCloseRequested: win.playlistVisible = false
             }
@@ -796,7 +824,7 @@ ApplicationWindow {
     Loader {
         id: menuLoader
         active: false
-        sourceComponent: MasterMenu {}
+        sourceComponent: MasterMenu { canSizeVideo: win.canSizeVideo }
     }
 
     Loader {
