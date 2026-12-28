@@ -54,7 +54,7 @@
 - **Speaks your language:** English, 한국어, 日本語, 简体中文, 繁體中文.
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/playback.webp" alt="OmaPlayer playing an interview, tiled beside btop, fastfetch, and Neovim">
+  <a href="docs/screenshots/playback.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/playback.webp" width="820" alt="OmaPlayer 1.5 playing DHH on the Lex Fridman Podcast with the Starship theme and docked controls"></a>
 </p>
 
 ## What's new in 1.5
@@ -183,16 +183,16 @@ Cyrillic, Greek, Hebrew, Arabic, Turkish, European, and more. It's tested on
 한글 자막 지원됩니다 · 日本語字幕に対応 · 支持简体中文字幕 · 支援繁體中文字幕
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-subtitles.webp" width="820" alt="Subtitle settings: languages, a second subtitle, and text encoding">
+  <a href="docs/screenshots/shot-subtitles.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/shot-subtitles.webp" width="820" alt="OmaPlayer 1.5 subtitle settings for language, a second track, encoding and text style"></a>
 </p>
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-info.webp" width="820" alt="Playback info drawn on the picture, PotPlayer style">
+  <a href="docs/screenshots/shot-info.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/shot-info.webp" width="820" alt="OmaPlayer 1.5 playback info showing hardware decoding, frame rate and audio details over the interview"></a>
 </p>
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-keyboard.webp" width="820" alt="Every key can be rebound">
+  <a href="docs/screenshots/shot-keyboard.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/shot-keyboard.webp" width="820" alt="OmaPlayer 1.5 keyboard settings with the OmaPlayer and mpv layouts and editable shortcuts"></a>
 </p>
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/docs/screenshots/shot-language.webp" width="820" alt="Language settings">
+  <a href="docs/screenshots/shot-language.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/shot-language.webp" width="820" alt="OmaPlayer 1.5 language settings with the system language selected"></a>
 </p>
 
 ## Keys
