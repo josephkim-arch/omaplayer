@@ -1,20 +1,25 @@
-<div align="center">
-
-# <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/pkgbuild/omaplayer.svg" width="36" align="absmiddle" alt=""> OmaPlayer
-
-<a href="docs/hero.webp">
-  <picture>
-    <source media="(max-width: 679px), (min-width: 768px) and (max-width: 959px)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@a1b6c33fd6306faff34d8f1c598e9d02f35e3d0b/docs/hero-mobile.webp">
-    <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@a1b6c33fd6306faff34d8f1c598e9d02f35e3d0b/docs/hero.webp" width="100%" alt="Born on Omarchy. Now for every Linux distro. Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Linux: OmaPlayer.">
-  </picture>
-</a>
-
-<p>
-  <strong>965 KiB</strong> Arch package (x86-64) ·
-  All 122 tests passed in <a href="#tested-across-linux"><strong>9 Linux environments</strong></a>
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> &emsp;
+  <a href="https://github.com/josephkim-arch/omaplayer/releases/download/v1.5.0/omaplayer-demo.mp4">Watch demo</a> &emsp;
+  <a href="#screenshots">Screenshots</a>
 </p>
 
-</div>
+<h1 align="center">
+  <a href="docs/hero.webp">
+    <picture>
+      <source media="(max-width: 679px), (min-width: 768px) and (max-width: 959px)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/hero-mobile.webp">
+      <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/hero.webp" width="100%" alt="OmaPlayer. Born on Omarchy. Now for every Linux distro.">
+    </picture>
+  </a>
+</h1>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/comparison-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/comparison-light.webp">
+    <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/comparison-light.webp" width="400" alt="Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Linux: OmaPlayer.">
+  </picture>
+</p>
 
 ## Install
 
@@ -22,8 +27,10 @@
 curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 ```
 
-On **Omarchy, Arch and CachyOS**, the installer downloads a [pacman package](https://github.com/josephkim-arch/omaplayer/releases/latest) for x86-64 or ARM64.<br>
-On **Ubuntu, Debian, Fedora and openSUSE**, it builds from source using your system's Qt and mpv.
+**965 KiB** Arch package (x86-64) · All 122 tests passed in [**9 Linux environments**](#tested-across-linux)
+
+- On **Omarchy, Arch and CachyOS**, the installer downloads a [pacman package](https://github.com/josephkim-arch/omaplayer/releases/latest) for x86-64 or ARM64.
+- On **Ubuntu, Debian, Fedora and openSUSE**, it builds OmaPlayer with your system’s Qt and mpv.
 
 <details>
 <summary>Mirror, updates and uninstall</summary>
@@ -57,7 +64,7 @@ Click to pause, double-click for fullscreen, scroll for volume and right-click f
 - **Settings → Appearance** lets you follow your desktop theme or pick a theme and font.
 
 <p align="center">
-  <a href="docs/screenshots/playback.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/playback.webp" width="820" alt="OmaPlayer playing DHH on the Lex Fridman Podcast with docked controls"></a>
+  <a href="docs/screenshots/playback.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/playback.webp" width="100%" alt="OmaPlayer playing DHH on the Lex Fridman Podcast with docked controls"></a>
 </p>
 
 <details>
@@ -91,6 +98,10 @@ Rebind keys or switch to the mpv layout in **Settings → Keyboard**.
 </p>
 
 ## Tested across Linux
+
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/distros.webp" width="540" alt="Omarchy, Arch Linux, CachyOS, Ubuntu, Fedora, Debian and openSUSE">
+</p>
 
 **122 tests passed in each of nine x86-64 environments**, using each distro's Qt and mpv packages on a shared kernel.
 
