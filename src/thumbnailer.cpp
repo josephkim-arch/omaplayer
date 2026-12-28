@@ -37,17 +37,18 @@ public:
     // Set from the main thread to give up on whatever is being waited for.
     std::atomic<bool> stopping = false;
 
-    void take(const QString &path, double seconds, double scale, int rotate) {
+    void take(const QString &path, qint64 slot, double seconds, double scale, int rotate) {
+        const bool exact = slot >= pictures;
         const bool fresh = !m_mpv || path != m_path || scale != m_scale;
         bool ready = true;
         if (fresh) {
             release();
-            ready = open(path, seconds, scale, rotate);
+            ready = open(path, seconds, scale, rotate, exact);
         } else {
             // Leftovers of the last seek aren't this one's.
             while (mpv_wait_event(m_mpv, 0)->event_id != MPV_EVENT_NONE) {}
             mpv_set_property_string(m_mpv, "video-rotate", QByteArray::number(rotate).constData());
-            ready = seek(seconds);
+            ready = seek(seconds, exact);
         }
         QImage image;
         if (ready && waitForFrame())
@@ -56,7 +57,7 @@ public:
         if (fresh && !image.isNull() && path != m_unmappable) {
             const QByteArray mapping = hdrMapping();
             if (!mapping.isEmpty()) {
-                const QImage mapped = remap(mapping, seconds);
+                const QImage mapped = remap(mapping, seconds, exact);
                 if (!mapped.isNull()) {
                     image = mapped;
                 } else if (!stopping) {
@@ -66,7 +67,7 @@ public:
                 }
             }
         }
-        emit taken(path, seconds, image);
+        emit taken(path, slot, rotate, image);
     }
 
     void release() {
@@ -76,7 +77,7 @@ public:
     }
 
 signals:
-    void taken(const QString &path, double seconds, const QImage &image);
+    void taken(const QString &path, qint64 slot, int rotate, const QImage &image);
 
 private:
     mpv_handle *m_mpv = nullptr;
@@ -86,9 +87,9 @@ private:
     // A file whose HDR couldn't be converted is shown as it is.
     QString m_unmappable;
 
-    bool seek(double seconds) {
+    bool seek(double seconds, bool exact) {
         const QByteArray at = QByteArray::number(seconds, 'f', 3);
-        const char *command[] = {"seek", at.constData(), "absolute+keyframes", nullptr};
+        const char *command[] = {"seek", at.constData(), exact ? "absolute+exact" : "absolute+keyframes", nullptr};
         return mpv_command(m_mpv, command) >= 0;
     }
 
@@ -110,15 +111,15 @@ private:
     }
 
     // The same moment again, tone mapped, as every picture after it will be.
-    QImage remap(const QByteArray &mapping, double seconds) {
+    QImage remap(const QByteArray &mapping, double seconds, bool exact) {
         const QByteArray filter = "lavfi=[" + m_shrink + mapping + "]";
         if (mpv_set_property_string(m_mpv, "vf", filter.constData()) < 0)
             return {};
         while (mpv_wait_event(m_mpv, 0)->event_id != MPV_EVENT_NONE) {}
-        return seek(seconds) && waitForFrame() ? grab() : QImage();
+        return seek(seconds, exact) && waitForFrame() ? grab() : QImage();
     }
 
-    bool open(const QString &path, double seconds, double scale, int rotate) {
+    bool open(const QString &path, double seconds, double scale, int rotate, bool exact) {
         // Reading a pipe or a device a second time would take from playback.
         if (!QFileInfo(path).isFile())
             return false;
@@ -139,7 +140,7 @@ private:
                  {"pause", "yes"}, {"resume-playback", "no"}, {"vo", "null"}, {"ao", "null"}, {"aid", "no"}, {"sid", "no"},
                  {"sub-auto", "no"}, {"audio-file-auto", "no"}, {"cover-art-auto", "no"}, {"hwdec", "no"},
                  // The cheapest decode that still gives a picture this small.
-                 {"hr-seek", "no"}, {"vd-lavc-threads", "2"}, {"vd-lavc-skiploopfilter", "all"}, {"vd-lavc-fast", "yes"},
+                 {"hr-seek", exact ? "yes" : "no"}, {"vd-lavc-threads", "2"}, {"vd-lavc-skiploopfilter", "all"}, {"vd-lavc-fast", "yes"},
                  // Only what the next picture needs is read from disk.
                  {"cache", "no"}, {"demuxer-readahead-secs", "0"}, {"demuxer-max-bytes", "8MiB"}, {"demuxer-max-back-bytes", "0"},
                  {"video-rotate", QByteArray::number(rotate)}, {"vf", "lavfi=[" + m_shrink + "]"}, {"start", QByteArray::number(seconds, 'f', 3)}})
@@ -196,6 +197,13 @@ private:
         mpv_free_node_contents(&result);
         if (image.isNull())
             return image;
+        // bgr0 leaves the fourth byte unspecified. Qt uploads RGB32 as
+        // opaque BGRA, so a zero byte can hide the preview on Wayland.
+        for (int y = 0; y < image.height(); ++y) {
+            auto *row = reinterpret_cast<QRgb *>(image.scanLine(y));
+            for (int x = 0; x < image.width(); ++x)
+                row[x] |= 0xff000000u;
+        }
         const QSize most = (QSizeF(box) * m_scale).toSize();
         if (image.width() > most.width() || image.height() > most.height())
             image = image.scaled(most, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -256,21 +264,35 @@ void Thumbnailer::request(double seconds, double scale) {
         clear();
         return;
     }
+    select(qBound(0, int(seconds / slotLength()), pictures - 1), scale);
+}
+
+QString Thumbnailer::requestScene(double seconds, double scale) {
+    if (!available() || !m_player->seekable())
+        return {};
+    // After the timeline slots, scenes are cached by their exact millisecond.
+    const qint64 slot = pictures + qRound64(seconds * 1000);
+    select(slot, scale);
+    return m_cache.contains(slot) ? QString("image://thumbnail/scene/%1").arg(slot) : QString();
+}
+
+void Thumbnailer::select(qint64 slot, double scale) {
     // Turned from the menu, the pictures turn too.
     const int rotate = m_player->get("video-rotate").toInt();
     if (scale != m_scale || rotate != m_rotate) {
         m_cache.clear();
+        m_slot = -1;
         m_scale = scale;
         m_rotate = rotate;
     }
     m_release.start();
-    const int slot = qBound(0, int(seconds / slotLength()), pictures - 1);
     if (slot == m_slot)
         return;
     m_slot = slot;
-    if (const QImage *known = m_cache.object(slot))
-        show(*known);
-    else if (!m_busy)
+    if (const QImage *known = m_cache.object(slot)) {
+        if (slot < pictures)
+            show(*known);
+    } else if (!m_busy)
         ask();
 }
 
@@ -278,28 +300,39 @@ void Thumbnailer::ask() {
     m_busy = true;
     if (!m_thread.isRunning())
         m_thread.start();
-    emit wanted(m_player->path(), m_slot * slotLength(), m_scale, m_rotate);
+    const double at = m_slot < pictures ? m_slot * slotLength() : (m_slot - pictures) / 1000.;
+    emit wanted(m_player->path(), m_slot, at, m_scale, m_rotate);
 }
 
-void Thumbnailer::taken(const QString &path, double seconds, const QImage &image) {
+void Thumbnailer::taken(const QString &path, qint64 slot, int rotate, const QImage &image) {
     m_busy = false;
     if (path == m_player->path() && available()) {
-        if (image.isNull()) {
+        // An exact seek can time out even when keyframes work fine.
+        if (image.isNull() && slot < pictures) {
             m_unusable = path;
             clear();
             return;
         }
+        if (image.isNull() && slot == m_slot) {
+            clear();
+            emit sceneReady(false);
+            return;
+        }
         // One taken before the scale or rotation changed is no use now.
-        if (image.devicePixelRatio() == m_scale) {
-            m_cache.insert(qRound(seconds / slotLength()), new QImage(image));
+        if (!image.isNull() && image.devicePixelRatio() == m_scale && rotate == m_rotate) {
+            m_cache.insert(slot, new QImage(image));
             // Even when the pointer has moved on: a sweep shows what it passes.
-            if (m_slot >= 0)
+            if (m_slot >= 0 && m_slot < pictures && slot < pictures)
                 show(image);
         }
     }
-    if (m_slot >= 0 && available() && !m_cache.contains(m_slot))
+    if (m_slot < 0 || !available())
+        return;
+    if (!m_cache.contains(m_slot))
         ask();
-    else if (m_slot >= 0 && m_cache.contains(m_slot))
+    else if (m_slot >= pictures)
+        emit sceneReady(true);
+    else
         show(*m_cache.object(m_slot));
 }
 
@@ -334,8 +367,12 @@ QQuickImageProvider *Thumbnailer::provider() {
     class Provider : public QQuickImageProvider {
     public:
         explicit Provider(Thumbnailer *thumbnailer) : QQuickImageProvider(Image), m_thumbnailer(thumbnailer) {}
-        QImage requestImage(const QString &, QSize *size, const QSize &) override {
-            const QImage image = m_thumbnailer->image();
+        QImage requestImage(const QString &id, QSize *size, const QSize &) override {
+            QImage image = m_thumbnailer->image();
+            if (id.startsWith("scene/")) {
+                const auto *cached = m_thumbnailer->m_cache.object(id.mid(6).toLongLong());
+                image = cached ? *cached : QImage();
+            }
             if (size)
                 *size = image.size();
             return image;

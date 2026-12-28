@@ -5,12 +5,33 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>
+#include <QPalette>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStyleHints>
 
 namespace {
+// Only read palette data. A selection never changes the desktop theme.
+QMap<QString, QString> paletteFiles() {
+    const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    QMap<QString, QString> files;
+    for (const QString &root : QStringList{"/usr/share/omarchy/themes", config + "/omarchy/themes",
+                                          config + "/omaplayer/themes"}) {
+        const QDir dir(root);
+        for (const auto &name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const auto file = dir.filePath(name + "/colors.toml");
+            if (QFileInfo(file).isFile())
+                files.insert(name, file);
+        }
+    }
+    return files;
+}
+
 // For anything a theme leaves out, and for everything without Omarchy:
 // Omarchy's default dark theme (Tokyo Night) and its default light one
 // (Catppuccin Latte), so the app never shows colors a theme didn't choose.
@@ -51,12 +72,17 @@ const QHash<QString, QString> &fallback(bool dark) {
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory),
+      m_systemTheme(directory.isEmpty()) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    if (m_systemTheme)
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Theme::reload);
+#endif
 
     // Corners follow Hyprland's effective rounding, which themes and personal
     // overrides can both set, so ask hyprctl rather than reading its config.
@@ -89,6 +115,30 @@ Theme::~Theme() {
     if (m_roundingProcess.state() != QProcess::NotRunning) {
         m_roundingProcess.kill();
         m_roundingProcess.waitForFinished(1000);
+    }
+}
+
+QStringList Theme::installedThemes() const {
+    return paletteFiles().keys();
+}
+
+QString Theme::fontFamily() const {
+    if (!m_font.isEmpty())
+        return m_font;
+    static const QString family = QFontDatabase::hasFamily("Inter") ? "Inter"
+                                : QFontDatabase::hasFamily("Adwaita Sans") ? "Adwaita Sans" : "sans-serif";
+    return family;
+}
+
+void Theme::setAppearance(const QString &palette, const QString &font) {
+    const QString family = !font.isEmpty() && QFontDatabase::hasFamily(font) ? font : QString();
+    if (m_font != family) {
+        m_font = family;
+        emit changed();
+    }
+    if (m_palette != palette) {
+        m_palette = palette;
+        reload();
     }
 }
 
@@ -143,12 +193,35 @@ void Theme::reload() {
         ancestor = QFileInfo(ancestor).absolutePath();
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
                            m_directory + "/theme", m_directory + "/theme/colors.toml"};
+    QString selected;
+    if (m_palette.startsWith("theme/")) {
+        selected = paletteFiles().value(m_palette.mid(6));
+        if (!selected.isEmpty())
+            candidates << selected << QFileInfo(selected).absolutePath();
+    }
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
-    const auto colors = readColors(m_directory + "/theme/colors.toml");
+    QHash<QString, QString> colors;
+    if (m_palette == "light" || m_palette == "dark")
+        colors.insert("mode", m_palette);
+    else if (!selected.isEmpty())
+        colors = readColors(selected);
+    if (colors.isEmpty())
+        colors = readColors(m_directory + "/theme/colors.toml");
+    // Without Omarchy, use the matching built-in palette. The video stage
+    // stays dark in both modes.
+    if (colors.isEmpty() && m_systemTheme) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        const bool light = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+#else
+        const bool light = QGuiApplication::palette().window().color().lightnessF() > 0.5;
+#endif
+        if (light)
+            colors.insert("mode", "light");
+    }
     if (colors != m_colors) {
         m_colors = colors;
         emit changed();

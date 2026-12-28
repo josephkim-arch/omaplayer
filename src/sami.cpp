@@ -27,11 +27,11 @@ QString decodeEntities(QString text) {
         const auto match = matches.next();
         const QString code = match.captured(1);
         QString replacement;
-        if (code.startsWith("#x", Qt::CaseInsensitive))
-            replacement = QString(QChar::fromUcs4(code.mid(2).toUInt(nullptr, 16)));
-        else if (code.startsWith('#'))
-            replacement = QString(QChar::fromUcs4(code.mid(1).toUInt()));
-        else if (named.contains(code.toLower()))
+        if (code.startsWith('#')) {
+            const bool hex = code.startsWith("#x", Qt::CaseInsensitive);
+            const char32_t point = code.mid(hex ? 2 : 1).toUInt(nullptr, hex ? 16 : 10);
+            replacement = QString::fromUcs4(&point, 1);
+        } else if (named.contains(code.toLower()))
             replacement = named.value(code.toLower());
         else
             continue;

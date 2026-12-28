@@ -2,6 +2,7 @@
 
 #include "clipsaver.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QClipboard>
@@ -13,9 +14,13 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QLocale>
 #include <QLoggingCategory>
+#include <QMimeDatabase>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
@@ -135,6 +140,13 @@ bool leavesFile(const QByteArray &name) {
 }
 }
 
+// Each request owns its image until it's on the clipboard or renamed into place.
+struct Player::Screenshot {
+    QTemporaryFile file;
+    QString base;
+    bool ok = false;
+};
+
 Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(output == Output::None) {
     m_mpv = mpv_create();
     if (!m_mpv) {
@@ -166,9 +178,13 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     // mpv's built-in Lua scripts each start a thread at launch and hold up the
     // first file until they're ready. None is needed here except the yt-dlp
     // hook for stream URLs, and that one loads after launch instead.
-    for (const char *script : {"load-stats-overlay", "load-console", "load-auto-profiles", "load-select",
-                               "load-positioning", "load-commands", "load-context-menu"})
-        option(script, "no");
+    option("load-stats-overlay", "no");
+    option("load-auto-profiles", "no");
+    if (mpv_set_option_string(m_mpv, "load-console", "no") == MPV_ERROR_OPTION_NOT_FOUND)
+        option("load-osd-console", "no");
+    // Older mpv releases don't ship every script.
+    for (const char *script : {"load-select", "load-positioning", "load-commands", "load-context-menu"})
+        mpv_set_option_string(m_mpv, script, "no");
     option("ytdl", "no");
     option("osd-level", "0");
     option("osd-bar", "no");
@@ -187,8 +203,17 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
     option("sub-use-margins", "no");
 
     // Pick up where a file was left. Volume stays global, not per file.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
     const QString state = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation);
-    option("watch-later-dir", QDir(state).filePath("omaplayer/watch_later").toUtf8());
+#else
+    QString state = qEnvironmentVariable("XDG_STATE_HOME");
+    if (QStandardPaths::isTestModeEnabled())
+        state = QDir::home().filePath(".qttest/state");
+    else if (!QDir::isAbsolutePath(state))
+        state = QDir::home().filePath(".local/state");
+#endif
+    option(mpv_client_api_version() < MPV_MAKE_VERSION(2, 2) ? "watch-later-directory" : "watch-later-dir",
+           QDir(state).filePath("omaplayer/watch_later").toUtf8());
     option("watch-later-options", "start,aid,sid,secondary-sid,sub-delay,audio-delay");
     option("resume-playback", "yes");
 
@@ -236,6 +261,7 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
 
     m_sleepTick.setInterval(1000);
     connect(&m_sleepTick, &QTimer::timeout, this, &Player::updateSleep);
+    connect(this, &Player::chaptersChanged, this, &Player::markersChanged);
 
     // mpv calls this from its own threads; events are drained on ours.
     mpv_set_wakeup_callback(m_mpv, [](void *context) {
@@ -243,10 +269,21 @@ Player::Player(Output output, QObject *parent) : QObject(parent), m_videoReady(o
         QMetaObject::invokeMethod(player, [player] { player->processEvents(); }, Qt::QueuedConnection);
     }, this);
 
-    if (mpv_initialize(m_mpv) < 0)
+    if (mpv_initialize(m_mpv) < 0) {
         m_error = tr("mpv could not be started.");
-    else
-        QTimer::singleShot(1500, this, &Player::loadStreamSupport);
+        return;
+    }
+    // Before 0.38 mpv disables FFmpeg's MP4 edit lists, so a copied clip
+    // plays the hidden lead-in from the previous keyframe at negative times.
+    if (!mpvAtLeast(38) && get("demuxer-lavf-o").toMap().isEmpty())
+        set("demuxer-lavf-o", "advanced_editlist=1");
+    QTimer::singleShot(1500, this, &Player::loadStreamSupport);
+}
+
+// The client ABI can stay the same while commands and options change.
+bool Player::mpvAtLeast(int minor) const {
+    static const auto version = QRegularExpression(R"((\d+)\.(\d+))").match(get("mpv-version").toString());
+    return version.captured(1).toInt() > 0 || version.captured(2).toInt() >= minor;
 }
 
 void Player::loadStreamSupport() {
@@ -255,9 +292,7 @@ void Player::loadStreamSupport() {
     m_streamSupport = true;
     // mpv before 0.42 opens YouTube streams too early for newer yt-dlp and
     // gets 403s; OmaPlayer carries the script with the fix for those.
-    const QRegularExpressionMatch version = QRegularExpression(R"(v?(\d+)\.(\d+))").match(get("mpv-version").toString());
-    const bool fixed = version.hasMatch() && (version.captured(1).toInt() > 0 || version.captured(2).toInt() >= 42);
-    if (!fixed) {
+    if (!mpvAtLeast(42)) {
         const QString path = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)).filePath("omaplayer/ytdl_hook.lua");
         QFile bundled(":/ytdl_hook.lua"), copy(path);
         QDir().mkpath(QFileInfo(path).path());
@@ -272,6 +307,7 @@ void Player::loadStreamSupport() {
 }
 
 Player::~Player() {
+    cancelSubtitleRead();
     if (!m_mpv)
         return;
     // Synchronous on the way out, so the position is on disk before mpv goes.
@@ -290,6 +326,11 @@ void Player::processEvents() {
         mpv_event *event = mpv_wait_event(m_mpv, 0);
         if (event->event_id == MPV_EVENT_NONE)
             break;
+        if (event->event_id == MPV_EVENT_SHUTDOWN) {
+            // An IPC client can ask mpv to quit directly.
+            QCoreApplication::quit();
+            break;
+        }
         handleEvent(*event);
     }
 }
@@ -348,6 +389,7 @@ void Player::handleEvent(const mpv_event &event) {
         emit seeked();
         break;
     case MPV_EVENT_END_FILE: {
+        setBookmarks({});
         const auto *end = static_cast<mpv_event_end_file *>(event.data);
         if (end->reason == MPV_END_FILE_REASON_ERROR) {
             const QString name = QFileInfo(m_path).fileName().isEmpty() ? m_path : QFileInfo(m_path).fileName();
@@ -367,7 +409,11 @@ void Player::handleEvent(const mpv_event &event) {
                 const QByteArray start = "start=" + QByteArray::number(m_fallbackPosition, 'f', 3);
                 m_fallbackPath.clear();
                 m_restoring = true;
-                sendCommand({"loadfile", back, "replace", "-1", start});
+                // mpv 0.38 inserted a playlist index before the options.
+                if (mpvAtLeast(38))
+                    sendCommand({"loadfile", back, "replace", "-1", start});
+                else
+                    sendCommand({"loadfile", back, "replace", start});
             }
         } else if (end->reason == MPV_END_FILE_REASON_EOF && !m_path.isEmpty()) {
             // Watched to the end, so next time it starts from the top.
@@ -383,6 +429,11 @@ void Player::handleEvent(const mpv_event &event) {
         break;
     }
     case MPV_EVENT_COMMAND_REPLY: {
+        if (auto shot = m_pendingScreenshots.take(event.reply_userdata)) {
+            shot->ok = event.error >= 0;
+            finishScreenshot(*shot);
+            break;
+        }
         const QString kind = m_pendingOsd.take(event.reply_userdata);
         if (kind.isEmpty())
             break;
@@ -395,12 +446,6 @@ void Player::handleEvent(const mpv_event &event) {
                 emit osd("playlist-edge");
             else if (kind == "chapter" || kind == "subtitle-line")
                 emit osd(kind + "-none");
-            else if (kind.startsWith("screenshot"))
-                emit osd("screenshot-failed");
-            break;
-        }
-        if (kind.startsWith("screenshot")) {
-            finishScreenshot(kind, true);
             break;
         }
         refresh(kind.section(':', 0, 0));
@@ -409,6 +454,10 @@ void Player::handleEvent(const mpv_event &event) {
     }
     case MPV_EVENT_LOG_MESSAGE: {
         const auto *message = static_cast<mpv_event_log_message *>(event.data);
+        // Older mpv prints this once for every packet in the hidden lead-in.
+        if (qstrcmp(message->text, "Edit lists are not correctly supported (FFmpeg issue).\n") == 0
+            && qgetenv("OMAPLAYER_MPV_LOG").isEmpty())
+            break;
         qWarning("%lld mpv %s: %s", QDateTime::currentMSecsSinceEpoch() % 100000, message->prefix,
                  QByteArray(message->text).trimmed().constData());
         break;
@@ -522,6 +571,7 @@ void Player::refresh(const QString &kind) {
     static const QHash<QString, QPair<quint64, const char *>> sources = {
         {"pause", {Pause, "pause"}},
         {"position", {TimePos, "time-pos"}},
+        {"bookmark", {TimePos, "time-pos"}},
         {"frame", {TimePos, "time-pos"}},
         {"volume", {Volume, "volume"}},
         {"mute", {Mute, "mute"}},
@@ -571,18 +621,23 @@ QStringList Player::normalize(const QVariantList &items) {
     return paths;
 }
 
-void Player::open(const QVariantList &items) {
+void Player::open(const QVariantList &items, bool append) {
     // Subtitle files dropped or opened while something plays join it rather
     // than replace it.
     QStringList media, subtitles;
     for (const auto &path : normalize(items))
         (Subtitles::isSubtitle(path) ? subtitles : media).append(path);
-    if (media.isEmpty() && !subtitles.isEmpty() && !m_idle) {
-        addSubtitles(subtitles);
+    if (media.isEmpty()) {
+        if (!m_idle && !subtitles.isEmpty())
+            addSubtitles(subtitles);
         return;
     }
-    if (!media.isEmpty())
+    if (!append || (m_idle && m_playlistCount == 0)) {
         openPaths(media);
+        return;
+    }
+    for (const auto &path : media)
+        sendCommand({"loadfile", path.contains("://") ? path.toUtf8() : QFileInfo(path).absoluteFilePath().toUtf8(), "append"});
 }
 
 void Player::loadSubtitles() {
@@ -599,24 +654,21 @@ void Player::addSubtitles(const QStringList &paths, bool select) {
     if (tracks.isEmpty())
         return;
 
-    // Shown: the first in a preferred language; failing that, the first one,
-    // unless mpv already shows a subtitle (one of the file's own, say).
-    QStringList preferred;
-    for (const auto &code : get("slang").toList())
-        preferred.append(code.toString().toLower());
-    auto wanted = [&](const QString &language) {
-        const QString code = language.toLower();
-        if (code.isEmpty())
-            return false;
-        for (const auto &want : preferred)
-            if (want == code || want.startsWith(code + "-") || code.startsWith(want + "-") || code.section('-', 0, 0) == want)
-                return true;
-        return false;
-    };
+    // Try languages in preference order, keeping file order within each.
     qsizetype shown = -1;
-    for (qsizetype i = 0; i < tracks.size() && shown < 0; ++i)
-        if (wanted(tracks[i].language))
-            shown = i;
+    for (const auto &language : get("slang").toList()) {
+        const QString want = language.toString().trimmed().toLower();
+        for (qsizetype i = 0; i < tracks.size(); ++i) {
+            const QString code = tracks[i].language.toLower();
+            if (!code.isEmpty() && (code == want || want.startsWith(code + "-") || code.startsWith(want + "-"))) {
+                shown = i;
+                break;
+            }
+        }
+        if (shown >= 0)
+            break;
+    }
+    // Fall back to the first unless mpv already shows a subtitle.
     const QVariant current = get("sid");
     if (shown < 0 && (select || !current.isValid() || current.toString() == "no" || current.toBool() == false))
         shown = 0;
@@ -641,15 +693,6 @@ void Player::addNextSubtitle() {
     const quint64 userdata = m_nextRequest++;
     m_pendingOsd.insert(userdata, "sub-add");
     sendCommand(QList<QByteArray>{"sub-add"} + next, userdata);
-}
-
-void Player::append(const QVariantList &items) {
-    if (m_idle && m_playlistCount == 0) {
-        open(items);
-        return;
-    }
-    for (const auto &path : normalize(items))
-        sendCommand({"loadfile", QFileInfo(path).isRelative() && !path.contains("://") ? QFileInfo(path).absoluteFilePath().toUtf8() : path.toUtf8(), "append"});
 }
 
 void Player::openPaths(const QStringList &items) {
@@ -711,8 +754,12 @@ void Player::load(const QStringList &paths) {
     if (paths.size() == 1 && m_folderPlaylist) {
         const QStringList folder = folderOf(paths.first());
         const qsizetype at = folder.indexOf(paths.first());
-        for (qsizetype i = 0; at > 0 && i < at; ++i)
-            sendCommand({"loadfile", folder[i].toUtf8(), "insert-at", QByteArray::number(i)});
+        // Append then move the playing entry once. This also works before
+        // mpv 0.38, which had no insert-at.
+        for (qsizetype i = 0; i < at; ++i)
+            sendCommand({"loadfile", folder[i].toUtf8(), "append"});
+        if (at > 0)
+            sendCommand({"playlist-move", "0", QByteArray::number(at + 1)});
         for (qsizetype i = at + 1; at >= 0 && i < folder.size(); ++i)
             sendCommand({"loadfile", folder[i].toUtf8(), "append"});
     }
@@ -732,13 +779,24 @@ QStringList Player::folderOf(const QString &path) const {
         return list;
     }();
 
+    // Before mpv 0.39, use the system's extensions without opening each file.
     QStringList entries;
-    for (const auto &entry : file.dir().entryInfoList(QDir::Files | QDir::Readable))
-        if (extensions.contains(entry.suffix().toLower()))
-            entries.append(entry.absoluteFilePath());
+    for (const auto &entry : file.dir().entryInfoList(QDir::Files | QDir::Readable)) {
+        if (extensions.isEmpty()) {
+            const auto type = QMimeDatabase().mimeTypeForFile(entry, QMimeDatabase::MatchExtension).name();
+            if (!type.startsWith("video/") && !type.startsWith("audio/"))
+                continue;
+        } else if (!extensions.contains(entry.suffix().toLower())) {
+            continue;
+        }
+        entries.append(entry.absoluteFilePath());
+    }
 
-    // Natural order, so "Episode 2" comes before "Episode 10".
+    // The C locale ignores numeric mode. Keep Episode 2 before Episode 10
+    // even on a minimal desktop with only C.UTF-8.
     QCollator collator;
+    if (collator.locale().language() == QLocale::C)
+        collator.setLocale(QLocale(QLocale::English));
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::sort(entries.begin(), entries.end(), [&](const QString &a, const QString &b) { return collator.compare(a, b) < 0; });
@@ -827,6 +885,13 @@ void Player::playIndex(int index) {
     set("pause", false);
 }
 
+void Player::playNext(int index) {
+    if (m_idle || m_playlistPosition < 0 || index == m_playlistPosition)
+        return;
+    // Taking one from earlier moves the current file one place to the left.
+    moveIndex(index, index < m_playlistPosition ? m_playlistPosition : m_playlistPosition + 1);
+}
+
 void Player::removeIndex(int index) {
     if (index < 0 || index >= m_playlistCount)
         return;
@@ -853,11 +918,8 @@ void Player::moveIndex(int from, int to) {
 void Player::togglePause() {
     // After Stop the playlist stays, and play starts the stopped file over.
     if (m_idle) {
-        if (m_playlistCount > 0) {
-            sendCommand({"playlist-play-index", QByteArray::number(qMax(0, m_stoppedAt))});
-            set("pause", false);
-            m_stoppedAt = -1;
-        }
+        if (m_playlistCount > 0)
+            playIndex(qBound(0, m_stoppedAt, m_playlistCount - 1));
         return;
     }
     // Playing on from where the sleep timer stopped at the end of a file goes
@@ -882,6 +944,74 @@ void Player::seekTo(double seconds, bool exact) {
         return;
     sendCommand({"seek", QByteArray::number(qMax(0.0, seconds), 'f', 3),
                  exact ? "absolute+exact" : "absolute+keyframes"});
+}
+
+void Player::setBookmarks(const QList<double> &times) {
+    if (m_bookmarks == times)
+        return;
+    m_bookmarks = times;
+    emit markersChanged();
+}
+
+void Player::toggleBookmark() {
+    if (!m_loaded || !m_seekable)
+        return;
+    if (!QDir::isAbsolutePath(m_path)) {
+        emit osd("bookmark-stream");
+        return;
+    }
+    const double now = get("time-pos").toDouble();
+    // Leave a moment to press the key again after jumping to a bookmark.
+    auto it = std::lower_bound(m_bookmarks.begin(), m_bookmarks.end(), now - 1);
+    const bool remove = it != m_bookmarks.end() && *it <= now + 1;
+    const double time = remove ? *it : now;
+    if (remove)
+        m_bookmarks.erase(it);
+    else
+        m_bookmarks.insert(it, now);
+    emit markersChanged();
+    emit bookmarksEdited(m_bookmarks);
+    emit osd((remove ? "bookmark-removed:" : "bookmark-added:") + QString::number(time, 'f', 3));
+}
+
+QVariantList Player::markers() const {
+    QVariantList list;
+    for (int i = 0; i < m_chapters.size(); ++i) {
+        QVariantMap chapter = m_chapters[i].toMap();
+        chapter.insert("chapter", i);
+        list.append(chapter);
+    }
+    if (m_bookmarks.isEmpty())
+        return list;
+    for (int i = 0; i < m_bookmarks.size(); ++i)
+        list.append(QVariantMap{{"time", m_bookmarks[i]}, {"bookmark", i + 1}});
+    std::stable_sort(list.begin(), list.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value("time").toDouble() < b.toMap().value("time").toDouble();
+    });
+    return list;
+}
+
+void Player::goToMarker(const QVariantMap &marker) {
+    if (marker.contains("chapter"))
+        command({"set", "chapter", marker.value("chapter")}, "chapter");
+    else
+        command({"seek", marker.value("time"), "absolute+exact"}, "bookmark:" + marker.value("bookmark").toString());
+}
+
+void Player::stepMarker(bool forward) {
+    if (!m_loaded || !m_seekable)
+        return;
+    const double now = get("time-pos").toDouble();
+    const QVariantList list = markers();
+    for (int i = 0; i < list.size(); ++i) {
+        const QVariantMap marker = list.at(forward ? i : list.size() - 1 - i).toMap();
+        const double at = marker.value("time").toDouble();
+        if (forward ? at > now + 0.05 : at < now - 0.5) {
+            goToMarker(marker);
+            return;
+        }
+    }
+    emit osd("marker-none");
 }
 
 void Player::setVideoMargins(double left, double top, double right, double bottom) {
@@ -1003,8 +1133,8 @@ void Player::cycleRepeat() {
 void Player::markSubtitle(bool heard) {
     if (m_idle)
         return;
-    const QVariant track = get("sid");
-    if (!track.toInt()) {
+    const int track = get("sid").toInt();
+    if (!track) {
         emit osd("sub-sync-none");
         return;
     }
@@ -1014,12 +1144,11 @@ void Player::markSubtitle(bool heard) {
     } else {
         m_seenAt = now;
         m_seenDelay = get("sub-delay").toDouble();
-        m_seenTrack = track;
     }
-    // The two are one line only when they're close together and the track is
-    // still the one that was seen. Otherwise this press starts over.
+    // Either key can start a pair. Both marks must be on the same track.
     constexpr double sameLine = 30;
-    if (m_heardAt < 0 || m_seenAt < 0 || m_seenTrack != track || qAbs(m_heardAt - m_seenAt) > sameLine) {
+    if (m_heardAt < 0 || m_seenAt < 0 || m_markedTrack != track || qAbs(m_heardAt - m_seenAt) > sameLine) {
+        m_markedTrack = track;
         (heard ? m_seenAt : m_heardAt) = -1;
         emit osd(heard ? "sub-heard" : "sub-seen");
         return;
@@ -1028,6 +1157,90 @@ void Player::markSubtitle(bool heard) {
     const double delay = std::round((m_seenDelay + m_heardAt - m_seenAt) * 10) / 10;
     m_heardAt = m_seenAt = -1;
     command({"set", "sub-delay", delay}, "sub-delay");
+}
+
+void Player::loopSubtitle() {
+    bool hasStart, hasEnd;
+    const double start = get("sub-start").toDouble(&hasStart);
+    const double end = get("sub-end").toDouble(&hasEnd);
+    if (!hasStart || !hasEnd || !m_subtitlesShown || !m_seekable) {
+        emit osd("subtitle-copy-none");
+        return;
+    }
+    // mpv reports cue timestamps before the user's sync adjustment.
+    const double delay = get("sub-delay").toDouble();
+    loopRange(qMax(0.0, start + delay), end + delay);
+}
+
+void Player::loopRange(double start, double end) {
+    if (m_idle || !m_seekable || end <= start)
+        return;
+    set("ab-loop-a", start);
+    command({"set", "ab-loop-b", end}, "ab-loop");
+    seekTo(start, true);
+}
+
+void Player::cancelSubtitleRead() {
+    if (auto *reader = std::exchange(m_subtitleRead, nullptr)) {
+        reader->disconnect(this);
+        // kill() is asynchronous. Let the process report that it stopped
+        // before deleting it, even if another search is already under way.
+        connect(reader, &QProcess::finished, reader, &QObject::deleteLater);
+        reader->kill();
+    }
+}
+
+void Player::readSubtitleLines() {
+    cancelSubtitleRead();
+    // Use the exact selected stream, including our decoded sidecars. The
+    // primary and secondary tracks can both have "selected" set.
+    const QVariant sid = get("sid");
+    QVariantMap track;
+    int count = 0;
+    for (const auto &item : m_tracks) {
+        const auto entry = item.toMap();
+        if (entry.value("type") != "sub")
+            continue;
+        ++count;
+        // With subtitles off, a single track is unambiguous. Search it
+        // without changing what is being shown on the picture.
+        if (entry.value("id") == sid || (!sid.toInt() && count == 1))
+            track = entry;
+    }
+    const bool external = track.value("external").toBool();
+    const QString source = external ? track.value("external-filename").toString() : m_path;
+    const int index = track.value("ff-index", -1).toInt();
+    if (m_idle || !m_seekable || track.isEmpty() || (!sid.toInt() && count != 1) || !QFileInfo(source).isFile()
+        || (!external && index < 0)) {
+        emit subtitleLinesReady({});
+        return;
+    }
+
+    // Demux text on demand. No video decoding, indexing at startup or cache.
+    auto *reader = m_subtitleRead = new QProcess(this);
+    reader->setStandardErrorFile(QProcess::nullDevice());
+    connect(reader, &QProcess::readyReadStandardOutput, this, [reader] {
+        if (reader->bytesAvailable() > 8 * 1024 * 1024)
+            reader->kill();
+    });
+    connect(reader, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            m_subtitleRead->deleteLater();
+            m_subtitleRead = nullptr;
+            emit subtitleLinesReady({});
+        }
+    });
+    connect(reader, &QProcess::finished, this, [this, reader, sid, path = m_path](int code, QProcess::ExitStatus status) {
+        m_subtitleRead = nullptr;
+        reader->deleteLater();
+        if (status != QProcess::NormalExit || code != 0 || path != m_path || sid != get("sid"))
+            emit subtitleLinesReady({});
+        else
+            emit subtitleLinesReady(Subtitles::lines(reader->readAllStandardOutput(), get("sub-delay").toDouble()));
+    });
+    reader->start("ffmpeg", {"-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                             "-i", "file:" + source, "-map", index < 0 ? "0:s:0" : QString("0:%1").arg(index),
+                             "-f", "srt", "-c:s", "srt", "pipe:1"});
 }
 
 void Player::setLoopPoint(const QString &which) {
@@ -1078,16 +1291,17 @@ QString Player::momentName(double from, double to) {
     return name + " " + stamp(from) + (to >= 0 ? "-" + stamp(to) : QString());
 }
 
-void Player::saveClip() {
+void Player::saveClip(bool recent) {
     if (m_idle || !m_mpv)
         return;
     if (m_clipSaver && m_clipSaver->busy()) {
         emit osd("clip-saving");
         return;
     }
-    const QVariant a = get("ab-loop-a"), b = get("ab-loop-b");
-    if (a.typeId() != QMetaType::Double || b.typeId() != QMetaType::Double) {
-        emit osd("clip-none");
+    const QVariant b = get(recent ? "time-pos" : "ab-loop-b");
+    const QVariant a = recent ? QVariant(qMax(0.0, b.toDouble() - 30.0)) : get("ab-loop-a");
+    if (a.typeId() != QMetaType::Double || b.typeId() != QMetaType::Double || a == b) {
+        emit osd(recent ? "clip-empty" : "clip-none");
         return;
     }
     const QFileInfo source(m_path);
@@ -1124,38 +1338,35 @@ void Player::saveClip() {
 void Player::screenshot(bool toClipboard) {
     if (m_idle || !m_mpv)
         return;
-    QString path;
-    if (toClipboard) {
-        const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
-        QDir().mkpath(QDir(cache).filePath("omaplayer"));
-        path = QDir(cache).filePath("omaplayer/frame.png");
-    } else {
-        QString folder = m_screenshotFolder;
-        if (folder.startsWith("~/"))
-            folder = QDir::home().filePath(folder.mid(2));
-        if (!QDir().mkpath(folder)) {
-            emit osd("screenshot-failed");
-            return;
-        }
-        const QString base = QDir(folder).filePath(momentName(get("time-pos").toDouble()));
-        path = base + "." + m_screenshotFormat;
-        for (int n = 2; QFileInfo::exists(path); ++n)
-            path = QString("%1 (%2).%3").arg(base).arg(n).arg(m_screenshotFormat);
+    QString folder = toClipboard ? QDir::tempPath() : m_screenshotFolder;
+    if (folder.startsWith("~/"))
+        folder = QDir::home().filePath(folder.mid(2));
+    auto shot = std::make_shared<Screenshot>();
+    const QString format = toClipboard ? "png" : m_screenshotFormat;
+    shot->file.setFileTemplate(QDir(folder).filePath(".omaplayer-XXXXXX." + format));
+    if (!QDir().mkpath(folder) || !shot->file.open()) {
+        emit osd("screenshot-failed");
+        return;
     }
-    m_lastScreenshot = path;
-    const QString kind = toClipboard ? "screenshot-copy" : "screenshot";
+    if (!toClipboard)
+        shot->base = QDir(folder).filePath(momentName(get("time-pos").toDouble()));
+    const QString path = shot->file.fileName();
+    shot->file.close();
     const QString hwdec = get("hwdec-current").toString();
-    if (hwdec.isEmpty() || hwdec == "no")
-        command({"screenshot-to-file", path, m_screenshotSubtitles ? "subtitles" : "video"}, kind);
-    else
-        screenshotInSoftware(path, kind);
+    if (hwdec.isEmpty() || hwdec == "no") {
+        const quint64 request = m_nextRequest++;
+        m_pendingScreenshots.insert(request, shot);
+        sendCommand({"screenshot-to-file", path.toUtf8(), m_screenshotSubtitles ? "subtitles" : "video"}, request);
+    } else {
+        screenshotInSoftware(shot);
+    }
 }
 
 // A hardware-decoded frame lives on the GPU, out of reach of mpv's own
 // screenshot through libmpv. Rather than copy every frame back (slower for
 // all playback), a second mpv that decodes in software opens the same moment,
 // with the same subtitle, and takes the picture, on a thread of its own.
-void Player::screenshotInSoftware(const QString &path, const QString &kind) {
+void Player::screenshotInSoftware(const std::shared_ptr<Screenshot> &result) {
     const QString source = m_path.contains("://") ? get("stream-open-filename").toString() : m_path;
     const double at = get("time-pos").toDouble();
     QString subtitleFile;
@@ -1173,13 +1384,12 @@ void Player::screenshotInSoftware(const QString &path, const QString &kind) {
         }
     }
     QHash<QByteArray, QByteArray> style;
-    for (const char *name : {"sub-delay", "sub-scale", "sub-pos", "sub-font", "sub-border-style", "sub-ass-override",
+    for (const char *name : {"sub-delay", "sub-scale", "sub-pos", "sub-font", mpvAtLeast(39) ? "sub-border-style" : "sub-back-color", "sub-ass-override",
                              "video-aspect-override", "video-rotate"})
         style.insert(name, toMpv(get(name)));
 
-    auto *worker = QThread::create([this, path, kind, source, at, subtitleFile, subtitleId, style] {
+    auto *worker = QThread::create([result, path = result->file.fileName(), source, at, subtitleFile, subtitleId, style] {
         mpv_handle *shot = mpv_create();
-        bool ok = false;
         if (shot) {
             for (const auto &[name, value] : std::initializer_list<std::pair<const char *, QByteArray>>{
                      {"config", "no"}, {"vo", "null"}, {"ao", "null"}, {"hwdec", "no"}, {"pause", "yes"},
@@ -1205,7 +1415,7 @@ void Player::screenshotInSoftware(const QString &path, const QString &kind) {
                         const QByteArray target = path.toUtf8();
                         const char *take[] = {"screenshot-to-file", target.constData(),
                                               subtitleId == "no" && subtitleFile.isEmpty() ? "video" : "subtitles", nullptr};
-                        ok = mpv_command(shot, take) >= 0;
+                        result->ok = mpv_command(shot, take) >= 0;
                         break;
                     } else if (event->event_id == MPV_EVENT_END_FILE || event->event_id == MPV_EVENT_SHUTDOWN) {
                         break;
@@ -1214,22 +1424,35 @@ void Player::screenshotInSoftware(const QString &path, const QString &kind) {
             }
             mpv_terminate_destroy(shot);
         }
-        QMetaObject::invokeMethod(this, [this, kind, ok] { finishScreenshot(kind, ok); }, Qt::QueuedConnection);
     });
+    connect(worker, &QThread::finished, this, [this, result] { finishScreenshot(*result); });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start();
 }
 
-void Player::finishScreenshot(const QString &kind, bool ok) {
-    if (ok && kind == "screenshot-copy") {
-        // The frame went to a file first; the clipboard keeps its own copy.
-        const QImage frame(m_lastScreenshot);
-        QFile::remove(m_lastScreenshot);
-        ok = !frame.isNull();
-        if (ok)
+void Player::finishScreenshot(Screenshot &shot) {
+    const bool copy = shot.base.isEmpty();
+    QString path = shot.file.fileName();
+    if (shot.ok && copy) {
+        const QImage frame(path);
+        shot.ok = !frame.isNull();
+        if (shot.ok)
             QGuiApplication::clipboard()->setImage(frame);
+    } else if (shot.ok) {
+        const QString format = QFileInfo(path).suffix();
+        path = shot.base + "." + format;
+        for (int n = 2; QFileInfo::exists(path); ++n)
+            path = shot.base + " (" + QString::number(n) + ")." + format;
+        shot.ok = shot.file.rename(path);
+        if (shot.ok)
+            shot.file.setAutoRemove(false);
     }
-    emit osd(ok ? kind : QString("screenshot-failed"));
+    if (!shot.ok) {
+        emit osd("screenshot-failed");
+        return;
+    }
+    m_lastScreenshot = path;
+    emit osd(copy ? "screenshot-copy" : "screenshot");
 }
 
 void Player::resetPicture() {
@@ -1285,7 +1508,8 @@ void Player::chooseSecondSubtitle() {
 }
 
 void Player::copySubtitle() {
-    const QString text = get("sub-text").toString().trimmed();
+    // Word joiners keep Korean words together on screen but break searches.
+    const QString text = get("sub-text").toString().remove(QChar(0x2060)).trimmed();
     if (text.isEmpty()) {
         emit osd("subtitle-copy-none");
         return;

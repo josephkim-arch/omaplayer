@@ -36,6 +36,7 @@ Popup {
         onTriggered: page.noteFor = ""
     }
     readonly property color ink: theme.foreground
+    readonly property color accent: theme.accent
 
     function shade(alpha) {
         return Qt.rgba(ink.r, ink.g, ink.b, alpha);
@@ -54,8 +55,28 @@ Popup {
                                     : qsTr("No key in this layout. Give it one on the Keyboard page.");
     }
 
+    readonly property var fonts: Qt.fontFamilies().map(function (family) {
+        return { value: family, label: family, family: family };
+    })
+
+    function palettes() {
+        const choices = [{ value: "auto", label: qsTr("Auto") },
+                         { value: "dark", label: "Tokyo Night · " + qsTr("Dark") },
+                         { value: "light", label: "Catppuccin Latte · " + qsTr("Light") }];
+        for (const name of theme.installedThemes()) {
+            if (name === "tokyo-night" || name === "catppuccin-latte")
+                continue;
+            const title = name.split("-").map(function (part) {
+                return part.charAt(0).toUpperCase() + part.slice(1);
+            }).join(" ");
+            choices.push({ value: "theme/" + name, label: title });
+        }
+        return choices;
+    }
+
     readonly property var pages: {
         actions.list; // re-read after a language or keymap change
+        const resumeFolder = player.get("watch-later-dir") || player.get("watch-later-directory");
         return [
             {
                 id: "playback", section: qsTr("Player"), title: qsTr("Playback"), icon: "playback",
@@ -141,7 +162,7 @@ Popup {
                             { key: "video/screenshotSubtitles", type: "switch", label: qsTr("Include subtitles"),
                               description: qsTr("The frame as you see it, subtitles and all.") },
                             { key: "video/screenshotFolder", type: "text", label: qsTr("Folder"),
-                              description: qsTr("Empty saves where Omarchy's screenshots go. A missing folder is made."),
+                              description: qsTr("Leave blank for the default folder. Missing folders are created."),
                               placeholder: settings.defaultScreenshotFolder() },
                         ]
                     },
@@ -165,7 +186,7 @@ Popup {
                         title: qsTr("Output"), note: qsTr("Where the sound goes."),
                         rows: [
                             { key: "audio/device", type: "menu", label: qsTr("Output device"),
-                              description: qsTr("System default follows the output picked in Omarchy."), options: audioDevices() },
+                              description: qsTr("System default follows your sound settings."), options: audioDevices() },
                             { key: "audio/surround", type: "choice", label: qsTr("Surround sound"),
                               description: settings.values["audio/surround"] === "receiver"
                                            ? qsTr("Dolby and DTS go untouched over HDMI or S/PDIF to an AV receiver. Without one, they're silent.")
@@ -196,7 +217,7 @@ Popup {
                                         { value: "no", label: qsTr("Off") }] },
                             { key: "subtitles/language", type: "text", label: qsTr("Preferred languages"),
                               description: qsTr("Language codes like ko or en, in order, separated by commas."),
-                              placeholder: qsTr("Omarchy's language (%1)").arg(settingsLanguageHint) },
+                              placeholder: qsTr("Interface language (%1)").arg(settingsLanguageHint) },
                             { key: "subtitles/second", type: "text", label: qsTr("Second subtitle"),
                               description: qsTr("A language code, like en, for a second subtitle at the top. For watching in two languages."),
                               placeholder: qsTr("Off") },
@@ -217,8 +238,7 @@ Popup {
                               description: qsTr("How far above the bottom of the picture they sit."), minimum: 0, maximum: 0.3, step: 0.02 },
                             { key: "subtitles/font", type: "menu", label: qsTr("Font"),
                               description: qsTr("Any font installed on this computer."),
-                              options: [{ value: "", label: qsTr("System default") }].concat(Qt.fontFamilies().map(function (family) {
-                                  return { value: family, label: family }; })) },
+                              options: [{ value: "", label: qsTr("System default") }].concat(page.fonts) },
                             { key: "subtitles/background", type: "switch", label: qsTr("Box behind the text"),
                               description: qsTr("A dark box instead of an outline, for subtitles over bright scenes.") },
                             { key: "subtitles/restyle", type: "switch", label: qsTr("Restyle styled subtitles"),
@@ -228,8 +248,18 @@ Popup {
                 ]
             },
             {
-                id: "controls", section: qsTr("Interface"), title: qsTr("Controls"), icon: "controls",
+                id: "appearance", section: qsTr("Interface"), title: qsTr("Appearance"), icon: "appearance",
                 groups: [
+                    {
+                        title: qsTr("Interface"), note: qsTr("Changes apply only to OmaPlayer."),
+                        rows: [
+                            { key: "interface/theme", type: "menu", label: qsTr("Theme"),
+                              description: qsTr("Auto follows your desktop."), options: palettes() },
+                            { key: "interface/font", type: "menu", label: qsTr("Interface font"),
+                              description: qsTr("Subtitles have their own font."),
+                              options: [{ value: "", label: qsTr("Auto") }].concat(page.fonts) },
+                        ]
+                    },
                     {
                         title: qsTr("Bar"), note: qsTr("The seek bar and buttons."),
                         rows: [
@@ -243,6 +273,11 @@ Popup {
                               description: qsTr("The clock counts down. Clicking the clock switches it too.") },
                         ]
                     },
+                ]
+            },
+            {
+                id: "controls", section: qsTr("Interface"), title: qsTr("Controls"), icon: "controls",
+                groups: [
                     {
                         title: qsTr("Window"), note: qsTr("OmaPlayer on the desktop."),
                         rows: [
@@ -302,7 +337,7 @@ Popup {
                         title: qsTr("Interface language"), note: qsTr("The language of menus, messages, and settings."),
                         rows: [
                             { key: "radio:language:omarchy", type: "radio", setting: "interface/language", value: "omarchy",
-                              label: qsTr("Follow Omarchy"), description: qsTr("Switches along with Omarchy's language.") },
+                              label: qsTr("Follow system language") },
                             { key: "radio:language:en", type: "radio", setting: "interface/language", value: "en", label: "English" },
                             { key: "radio:language:ko", type: "radio", setting: "interface/language", value: "ko", label: "한국어", description: "Korean" },
                             { key: "radio:language:ja", type: "radio", setting: "interface/language", value: "ja", label: "日本語", description: "Japanese" },
@@ -316,12 +351,13 @@ Popup {
                 id: "about", section: qsTr("OmaPlayer"), title: qsTr("About"), icon: "info",
                 groups: [
                     {
-                        title: "OmaPlayer", note: qsTr("A media player for Omarchy, built on mpv."),
+                        title: "OmaPlayer", note: qsTr("A Linux media player built on mpv."),
                         rows: [
                             { type: "fact", label: qsTr("Version"), value: Qt.application.version,
                               url: "https://github.com/josephkim-arch/omaplayer/releases" },
                             { type: "fact", label: qsTr("Updates"),
-                              value: settings.updatesWithOmarchy() ? qsTr("With omarchy-update") : qsTr("Run the install line again") },
+                              value: settings.updatesWithOmarchy() ? qsTr("With omarchy-update") : qsTr("Latest release"),
+                              url: "https://github.com/josephkim-arch/omaplayer/releases/latest" },
                             { type: "fact", label: qsTr("Website"), value: "github.com/josephkim-arch/omaplayer",
                               url: "https://github.com/josephkim-arch/omaplayer" },
                             { type: "fact", label: qsTr("License"), value: "GPL-3.0",
@@ -331,8 +367,8 @@ Popup {
                             // Paths open their folder in the file manager.
                             { type: "fact", label: qsTr("Settings file"), value: settings.fileName(),
                               url: folderUrl(settings.fileName()) },
-                            { type: "fact", label: qsTr("Resume positions"), value: player.get("watch-later-dir"),
-                              url: folderUrl(player.get("watch-later-dir") + "/") },
+                            { type: "fact", label: qsTr("Resume positions"), value: resumeFolder,
+                              url: folderUrl(resumeFolder + "/") },
                         ]
                     },
                     {
@@ -594,8 +630,15 @@ Popup {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: 34
-            color: page.shade(0.07)
+            height: 46
+            color: theme.background
+
+            Rectangle {
+                width: parent.width
+                height: 1
+                anchors.bottom: parent.bottom
+                color: page.shade(0.14)
+            }
 
             Row {
                 anchors.left: parent.left
@@ -603,21 +646,30 @@ Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
+                LogoMark {
+                    size: 22
+                    color: "transparent"
+                    border.width: 0
+                    ink: page.accent
+                }
                 Label {
+                    id: appName
+                    anchors.verticalCenter: parent.verticalCenter
                     text: "OmaPlayer"
                     color: page.ink
-                    font.pixelSize: 13
+                    font.pixelSize: 15
                     font.weight: Font.DemiBold
                 }
                 Label {
-                    anchors.baseline: parent.children[0].baseline
+                    anchors.baseline: appName.baseline
                     text: Qt.application.version
-                    color: page.shade(0.5)
-                    font.pixelSize: 10
+                    color: page.shade(0.65)
+                    font.pixelSize: 11
                 }
             }
 
             Row {
+                id: headerActions
                 anchors.right: parent.right
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
@@ -678,13 +730,14 @@ Popup {
 
             Rectangle {
                 id: search
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 12
+                readonly property bool inHeader: header.width >= 820
+                parent: inHeader ? header : sidebar
+                x: inHeader ? sidebar.width + 20 : 10
+                y: inHeader ? 7 : 10
+                width: inHeader ? Math.min(600, headerActions.x - x - 18) : sidebar.width - 20
                 height: 32
-                radius: Math.max(8, theme.radius)
-                color: "transparent"
+                radius: Math.min(8, theme.radius)
+                color: page.shade(0.025)
                 border.width: 1
                 border.color: searchInput.activeFocus ? theme.accent : page.shade(0.22)
 
@@ -708,7 +761,8 @@ Popup {
                     color: page.ink
                     selectionColor: theme.accent
                     selectedTextColor: theme.accentForeground
-                    font.pixelSize: 12
+                    font.family: theme.fontFamily
+                    font.pixelSize: 13
                     clip: true
                     onTextChanged: {
                         page.query = text;
@@ -735,96 +789,82 @@ Popup {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: searchInput.text === ""
                         text: qsTr("Search settings")
-                        color: page.shade(0.45)
-                        font.pixelSize: 12
+                        color: page.shade(0.64)
+                        font.pixelSize: 13
                     }
                 }
             }
 
-            Column {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: search.bottom
-                anchors.topMargin: 10
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
+            ListView {
+                anchors.fill: parent
+                anchors.topMargin: search.inHeader ? 8 : 50
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                currentIndex: page.pageIndex
+                model: page.pages
                 spacing: 2
 
-                Repeater {
-                    model: page.pages
-                    delegate: Column {
-                        id: navGroup
+                delegate: Column {
+                    id: navGroup
 
-                        required property var modelData
-                        required property int index
-                        readonly property bool opensSection: index === 0 || page.pages[index - 1].section !== modelData.section
-                        readonly property bool selected: page.query === "" && page.pageIndex === index
+                    required property var modelData
+                    required property int index
+                    readonly property bool selected: page.query === "" && page.pageIndex === index
 
+                    width: ListView.view.width
+
+                    Item {
+                        visible: navGroup.index > 0 && page.pages[navGroup.index - 1].section !== navGroup.modelData.section
                         width: parent.width
-                        spacing: 2
-
-                        Item {
-                            visible: navGroup.opensSection
-                            width: parent.width
-                            height: navGroup.index === 0 ? 24 : 36
-
-                            Rectangle {
-                                visible: navGroup.index > 0
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.topMargin: 4
-                                height: 1
-                                color: page.shade(0.1)
-                            }
-                            Label {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 10
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 4
-                                text: navGroup.modelData.section
-                                color: page.shade(0.5)
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                                font.capitalization: Font.AllUppercase
-                                font.letterSpacing: /^(ko|ja|zh)/.test(translator.language) ? 0 : 1.4 // Hangul and kanji read wrong spread
-                            }
-                        }
+                        height: 18
 
                         Rectangle {
-                            width: parent.width
-                            height: 28
-                            radius: Math.max(8, theme.radius)
-                            color: navGroup.selected ? theme.accent : navHover.hovered ? page.shade(0.08) : "transparent"
+                            anchors.centerIn: parent
+                            width: parent.width - 20
+                            height: 1
+                            color: page.shade(0.15)
+                        }
+                    }
 
-                            IconImage {
-                                id: navIcon
-                                anchors.left: parent.left
-                                anchors.leftMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: "qrc:/icons/" + navGroup.modelData.icon + ".svg"
-                                sourceSize: Qt.size(15, 15)
-                                color: navGroup.selected ? theme.accentForeground : page.shade(0.7)
-                            }
-                            Label {
-                                anchors.left: navIcon.right
-                                anchors.leftMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: navGroup.modelData.title
-                                color: navGroup.selected ? theme.accentForeground : page.ink
-                                font.pixelSize: 12
-                                font.weight: navGroup.selected ? Font.DemiBold : Font.Normal
-                            }
+                    Rectangle {
+                        width: parent.width
+                        height: 35
+                        radius: Math.min(8, theme.radius)
+                        color: navGroup.selected ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.15)
+                              : navHover.hovered ? page.shade(0.07) : "transparent"
 
-                            HoverHandler {
-                                id: navHover
-                                cursorShape: Qt.PointingHandCursor
-                            }
-                            TapHandler {
-                                onTapped: {
-                                    page.goToPage(navGroup.index);
-                                    body.forceActiveFocus();
-                                }
+                        IconImage {
+                            id: navIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            source: "qrc:/icons/" + navGroup.modelData.icon + ".svg"
+                            sourceSize: Qt.size(16, 16)
+                            color: navGroup.selected ? theme.accent : page.shade(0.8)
+                        }
+                        Label {
+                            anchors.left: navIcon.right
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: navGroup.modelData.title
+                            color: page.ink
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            elide: Text.ElideRight
+                            font.pixelSize: 13
+                            font.weight: navGroup.selected ? Font.DemiBold : Font.Normal
+                        }
+
+                        HoverHandler {
+                            id: navHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler {
+                            onTapped: {
+                                page.goToPage(navGroup.index);
+                                body.forceActiveFocus();
                             }
                         }
                     }
@@ -857,23 +897,19 @@ Popup {
 
             Column {
                 id: content
-                x: 28
+                x: 20
                 y: 22
-                width: Math.min(scroller.width - 56, 860)
+                width: Math.min(scroller.width - 40, 960)
                 spacing: 0
 
                 Label {
+                    width: parent.width
+                    elide: Text.ElideRight
                     text: page.query === "" ? page.pages[page.pageIndex].title : qsTr("Results for “%1”").arg(page.query.trim())
                     color: page.ink
-                    font.pixelSize: 20
+                    font.pixelSize: 26
                     font.weight: Font.DemiBold
-                    bottomPadding: 14
-                }
-
-                Rectangle {
-                    width: parent.width
-                    height: 1
-                    color: page.shade(0.1)
+                    bottomPadding: 4
                 }
 
                 Label {
@@ -898,31 +934,26 @@ Popup {
                         Label {
                             text: group.modelData.title
                             color: page.ink
-                            font.pixelSize: 14
-                            font.weight: Font.Bold
-                        }
-                        Rectangle {
-                            width: parent.width
-                            height: 1
-                            color: page.shade(0.1)
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
                         }
                         Label {
                             visible: group.modelData.note !== ""
                             width: parent.width
                             wrapMode: Text.WordWrap
                             text: group.modelData.note
-                            color: page.shade(0.6)
-                            font.pixelSize: 11
-                            bottomPadding: 4
+                            color: page.shade(0.72)
+                            font.pixelSize: 13
+                            bottomPadding: 6
                         }
 
                         Rectangle {
                             width: parent.width
                             height: rows.implicitHeight + 8
-                            radius: Math.max(8, theme.radius)
-                            color: page.shade(0.03)
+                            radius: Math.min(10, theme.radius)
+                            color: theme.surface
                             border.width: 1
-                            border.color: page.shade(0.1)
+                            border.color: page.shade(0.16)
 
                             Column {
                                 id: rows

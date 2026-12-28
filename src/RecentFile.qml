@@ -69,7 +69,6 @@ Rectangle {
             : recent.duration > 0 ? Format.time(recent.duration) : ""
         color: theme.stageMuted
         font.pixelSize: 10
-        font.features: { "tnum": 1 }
     }
 
     IconImage {

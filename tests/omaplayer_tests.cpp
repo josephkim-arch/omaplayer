@@ -3,6 +3,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDir>
+#include <QFontDatabase>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
@@ -10,12 +11,14 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QProcess>
+#include <QScreen>
 #include <QSettings>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QWindow>
 #include <QtTest>
 #include <clocale>
 #include <functional>
@@ -91,6 +94,49 @@ private slots:
         QCOMPARE(theme.background(), QString("#1a1b26"));
     }
 
+    void appearanceOverridesAreLocalAndReversible()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("theme");
+        const auto path = dir.filePath("theme/colors.toml");
+        write(path, "mode = \"dark\"\naccent = \"#336699\"\n");
+        Theme theme(dir.path());
+        const auto family = theme.fontFamily();
+        QVERIFY(family == "Inter" || family == "Adwaita Sans" || family == "sans-serif");
+        const auto chosen = QFontDatabase::families().value(0);
+        QVERIFY(!chosen.isEmpty());
+        theme.setAppearance("light", chosen);
+        QCOMPARE(theme.fontFamily(), chosen);
+        QVERIFY(!theme.dark());
+        QCOMPARE(theme.accent(), QString("#1e66f5"));
+        theme.setAppearance("dark", "Missing font for the test");
+        QCOMPARE(theme.fontFamily(), family);
+        QVERIFY(theme.dark());
+        QCOMPARE(theme.accent(), QString("#7aa2f7"));
+        theme.setAppearance("auto", {});
+        QCOMPARE(theme.accent(), QString("#336699"));
+        QCOMPARE(Theme::readColors(path).value("accent"), theme.accent());
+    }
+
+    void installedPalettesFollowTheSelectedFile()
+    {
+        const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/omaplayer/themes";
+        QVERIFY(QDir().mkpath(root));
+        QTemporaryDir dir(root + "/test-XXXXXX");
+        QVERIFY(dir.isValid());
+        const auto name = QDir(dir.path()).dirName();
+        const auto file = dir.filePath("colors.toml");
+        write(file, "accent = \"#aa3344\"\n");
+        Theme theme(dir.path());
+        QVERIFY(theme.installedThemes().contains(name));
+        theme.setAppearance("theme/" + name, {});
+        QCOMPARE(theme.accent(), QString("#aa3344"));
+        write(file, "accent = \"#113366\"\n");
+        QTRY_COMPARE(theme.accent(), QString("#113366"));
+        theme.setAppearance("theme/../unknown", {});
+        QCOMPARE(theme.accent(), QString("#7aa2f7"));
+    }
+
     void themeFollowsHyprlandRounding()
     {
         QTemporaryDir dir;
@@ -107,12 +153,25 @@ private slots:
 
     // Translator
 
-    void translatorFallsBackToEnglish()
+    void translatorFollowsTheDesktop()
     {
+        QCOMPARE(Translator::systemLanguage({"en-GB", "ja"}), QString("en"));
+        QCOMPARE(Translator::systemLanguage({"ko-KR"}), QString("ko"));
+        QCOMPARE(Translator::systemLanguage({"de-DE", "ja-JP"}), QString("ja"));
+        QCOMPARE(Translator::systemLanguage({"zh-Hans"}), QString("zh-CN"));
+        QCOMPARE(Translator::systemLanguage({"zh-Hant"}), QString("zh-TW"));
+        QCOMPARE(Translator::systemLanguage({"zh-HK"}), QString("zh-TW"));
+        QCOMPARE(Translator::systemLanguage({"fr-FR"}), QString("en"));
+
         QTemporaryDir dir;
         Translator translator(dir.path() + "/language", dir.path());
-        QCOMPARE(translator.language(), QString("en"));
+        const QString desktop = Translator::systemLanguage(QLocale::system().uiLanguages());
+        QCOMPARE(translator.language(), desktop);
         QVERIFY(translator.translate("Main", "Save").isNull());
+        translator.setOverride("ja");
+        QCOMPARE(translator.language(), QString("ja"));
+        translator.setOverride({});
+        QCOMPARE(translator.language(), desktop);
     }
 
     void translatorFollowsTheLanguageFile()
@@ -126,6 +185,10 @@ private slots:
         QCOMPARE(translator.translate("Main", "Save"), QString("Salvar"));
         QCOMPARE(translator.translate("Main", "Open"), QString("Abrir"));
         QVERIFY(translator.translate("Main", "Quit").isNull());
+        translator.setOverride("en");
+        QCOMPARE(translator.language(), QString("en"));
+        translator.setOverride({});
+        QCOMPARE(translator.language(), QString("pt-BR"));
     }
 
     void translatorPicksPluralForms()
@@ -177,8 +240,14 @@ private slots:
         QCOMPARE(actions.shortcut("frame-forward"), QString("F"));
         actions.setKeymap("mpv");
         QCOMPARE(actions.shortcut("frame-forward"), QString("."));
+        QCOMPARE(actions.shortcut("undo-seek"), QString("Shift+Backspace"));
         actions.setKeymap("nonsense");
         QCOMPARE(actions.keymap(), QString("omaplayer"));
+
+        // A shortcut already assigned before this version wins over new defaults.
+        actions.setOverrides({{"shuffle", {"B"}}});
+        QCOMPARE(actions.idForKey("B"), QString("shuffle"));
+        QVERIFY(actions.keys("bookmark-toggle").isEmpty());
     }
 
     // Settings
@@ -221,6 +290,30 @@ private slots:
         settings.undoAll();
         QVERIFY(settings.changedKeys().isEmpty());
         QCOMPARE(actions.keymap(), QString("omaplayer"));
+    }
+
+    void appearancePersistsIndependentlyOfSubtitleStyle()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("preferences.ini");
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        {
+            Settings settings(&player, &actions, path);
+            settings.set("subtitles/font", "Subtitles");
+            settings.set("interface/font", "Body");
+            settings.set("interface/theme", "light");
+        }
+        Settings settings(&player, &actions, path);
+        QCOMPARE(settings.value("interface/font").toString(), QString("Body"));
+        QCOMPARE(settings.value("interface/theme").toString(), QString("light"));
+        settings.set("interface/font", "");
+        settings.set("interface/theme", "dark");
+        QCOMPARE(settings.changedKeys().size(), 2);
+        settings.undoAll();
+        QCOMPARE(settings.value("interface/theme").toString(), QString("light"));
+        QCOMPARE(settings.value("interface/font").toString(), QString("Body"));
+        QCOMPARE(settings.value("subtitles/font").toString(), QString("Subtitles"));
     }
 
     void keyBindingsMoveAndPersist()
@@ -380,7 +473,7 @@ private slots:
             "<SYNC Start=1000><P Class=ENCC>Hello there\n"
             "<SYNC Start=4000><P Class=KRCC>&nbsp;\n"
             "<SYNC Start=4500><P Class=ENCC>&nbsp;\n"
-            "<SYNC Start=7000><P Class=KRCC><font color=\"ffff00\">노란색</font> 자막\n"
+            "<SYNC Start=7000><P Class=KRCC><font color=\"ffff00\">노란색</font> 자막 &#65;&#x1f3ac;\n"
             "</BODY></SAMI>\n", "cp949"));
 
         const auto tracks = Sami::convert(smi, {}, "en", dir.filePath("out"));
@@ -394,7 +487,7 @@ private slots:
         QVERIFY(korean.open(QIODevice::ReadOnly));
         const QString srt = QString::fromUtf8(korean.readAll()).remove(QChar(0x2060));
         QVERIFY(srt.contains("00:00:01,000 --> 00:00:04,000\n안녕하세요\n두 줄 & 자막"));
-        QVERIFY(srt.contains("<font color=\"#ffff00\">노란색</font> 자막"));
+        QVERIFY(srt.contains("<font color=\"#ffff00\">노란색</font> 자막 A🎬"));
     }
 
     // Player
@@ -437,6 +530,8 @@ private slots:
         player.openPaths({clip});
         QTRY_COMPARE_WITH_TIMEOUT(player.playlistCount(), 3, 10000);
         QTRY_COMPARE(player.playlistPosition(), 1);
+        // mpv reports the entries separately from the count and position.
+        QTRY_COMPARE(player.playlist().size(), 3);
 
         QStringList names;
         for (const auto &entry : player.playlist())
@@ -495,6 +590,86 @@ private slots:
         QTRY_VERIFY(!player.idle());
         QTRY_COMPARE(player.playlistPosition(), 0);
         QCOMPARE(player.path(), clip);
+
+        // Removing the stopped last entry leaves its neighbour playable.
+        player.playIndex(2);
+        QTRY_COMPARE(player.playlistPosition(), 2);
+        QTRY_COMPARE(player.path(), files[2]);
+        player.stop();
+        QTRY_VERIFY(player.idle());
+        player.removeIndex(2);
+        QTRY_COMPARE(player.playlistCount(), 2);
+        player.togglePause();
+        QTRY_COMPARE(player.playlistPosition(), 1);
+        QTRY_COMPARE(player.path(), files[1]);
+    }
+
+    void playNextKeepsTheCurrentEntry()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("episode.mkv"), 15);
+        // Repeated files are separate entries with separate places in line.
+        Player player(Player::Output::None);
+        player.openPaths({clip, clip, clip, clip});
+        QTRY_COMPARE(player.playlist().size(), 4);
+        auto id = [&](int at) { return player.playlist().at(at).toMap().value("id"); };
+        const auto first = id(0), current = id(1), last = id(3);
+        QVERIFY(first != current && current != last);
+        player.playIndex(1);
+        QTRY_COMPARE(player.playlistPosition(), 1);
+        player.set("pause", true);
+        QTRY_VERIFY(player.paused());
+        player.seekTo(5, true);
+        QTRY_VERIFY(qAbs(player.position() - 5) < 0.2);
+
+        QSignalSpy loaded(&player, &Player::fileLoaded);
+        player.playNext(3);
+        QTRY_COMPARE(id(2), last);
+        QCOMPARE(id(1), current);
+        QVERIFY(player.paused());
+        QVERIFY(qAbs(player.position() - 5) < 0.2);
+
+        player.togglePause();
+        QTRY_VERIFY(!player.paused());
+        player.playNext(0);
+        QTRY_COMPARE(player.playlistPosition(), 0);
+        QTRY_COMPARE(id(0), current);
+        QCOMPARE(id(1), first);
+        QCOMPARE(id(2), last);
+        QVERIFY(!player.paused());
+        QCOMPARE(loaded.count(), 0);
+        player.playNext(0); // already playing
+        player.playNext(1); // already next
+        player.command({"playlist-next"});
+        QTRY_COMPARE(player.playlistPosition(), 1);
+        QCOMPARE(id(1), first);
+    }
+
+    void addingToPlaylistKeepsThePlayingFile()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("original.mkv"), 20);
+        const QString more = dir.filePath("100% more.mkv"), sub = dir.filePath("words.srt");
+        QVERIFY(QFile::copy(clip, more));
+        write(sub, "1\n00:00:01,000 --> 00:00:12,000\nAdded line\n");
+        Player player(Player::Output::None);
+        player.setFolderPlaylist(false);
+        player.setSubtitleMode("no");
+        QVERIFY(loadPaused(player, clip));
+        player.set("pause", true);
+        QTRY_VERIFY(player.paused());
+        player.seekTo(6, true);
+        QTRY_VERIFY(qAbs(player.position() - 6) < 0.2);
+
+        player.open({QUrl::fromLocalFile(more), QUrl::fromLocalFile(clip)}, true);
+        QTRY_COMPARE(player.playlist().size(), 3);
+        QCOMPARE(player.playlist().at(1).toMap().value("filename").toString(), more);
+        player.open({QUrl::fromLocalFile(sub)}, true);
+        QTRY_COMPARE(player.get("sub-text").toString(), QString("Added line"));
+        QCOMPARE(player.playlistCount(), 3);
+        QCOMPARE(player.path(), clip);
+        QVERIFY(player.paused());
+        QVERIFY(qAbs(player.position() - 6) < 0.2);
     }
 
     void playerLoadsSubtitlesInAnyEncoding()
@@ -536,6 +711,10 @@ private slots:
             if (track.toMap().value("type") == "sub")
                 languages.append(track.toMap().value("lang").toString());
         QCOMPARE(languages, (QStringList{"ja", "ko", "en"}));
+        // Copy the words without the invisible joiners used to wrap Korean.
+        QTRY_VERIFY(!player.subtitleText().isEmpty());
+        player.copySubtitle();
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("안녕하세요"));
     }
 
     void playerSaysWhatWentWrong()
@@ -549,8 +728,6 @@ private slots:
         QVERIFY(!player.opening());
     }
 
-    // PotPlayer's features, one by one
-
     void newActionsHaveTheirKeys()
     {
         Player player(Player::Output::None);
@@ -558,6 +735,8 @@ private slots:
         const QHash<QString, QString> expected = {
             {"loop-start", "["}, {"loop-end", "]"}, {"loop-clear", "\\"}, {"save-clip", "Ctrl+S"}, {"find-in-playlist", "Ctrl+F"}, {"sleep-timer", "Ctrl+T"}, {"go-to-time", "Ctrl+G"},
             {"chapter-previous", "Ctrl+PgUp"}, {"chapter-next", "Ctrl+PgDown"},
+            {"bookmark-toggle", "B"}, {"marker-previous", "Shift+PgUp"}, {"marker-next", "Shift+PgDown"},
+            {"undo-seek", "Alt+Left"},
             {"screenshot", "Ctrl+E"}, {"copy-frame", "Ctrl+C"},
             {"brightness-down", "W"}, {"brightness-up", "E"}, {"contrast-down", "R"}, {"contrast-up", "T"},
             {"saturation-down", "Y"}, {"saturation-up", "U"}, {"hue-down", "I"}, {"hue-up", "O"}, {"picture-reset", "Q"},
@@ -571,7 +750,7 @@ private slots:
         };
         for (auto it = expected.begin(); it != expected.end(); ++it)
             QVERIFY2(actions.keys(it.key()).contains(it.value()), qPrintable(it.key()));
-        // PotPlayer's Q resets the picture; quitting is Ctrl+Q.
+        // Q resets the picture. Ctrl+Q quits.
         QVERIFY(!actions.keys("quit").contains("Q"));
         // Menu-only actions exist too, without keys.
         for (const auto &id : {"aspect", "fill", "rotate", "next-second-subtitle", "audio-sync-reset", "repeat"})
@@ -631,14 +810,23 @@ private slots:
         settings.set("subtitles/font", "Noto Sans CJK KR");
         expect("keep-open", "false");
         expect("hr-seek", "true");
-        expect("deinterlace", "auto");
+        expect("deinterlace", player.mpvAtLeast(38) ? "auto" : "true");
+        expect("subs-with-matching-audio", player.mpvAtLeast(38) ? "forced" : "false");
         expect("ytdl-format", "bestvideo[height<=?720][vcodec!^=av01]+bestaudio/bestvideo[height<=?720]+bestaudio/best[height<=?720]/best");
         expect("audio-spdif", "ac3,eac3,dts,dts-hd,truehd");
         settings.set("audio/surround", "stereo");
         expect("audio-channels", "stereo");
         expect("audio-spdif", "");
         expect("sub-pos", "90");
-        expect("sub-border-style", "background-box");
+        if (player.mpvAtLeast(39)) {
+            expect("sub-border-style", "background-box");
+        } else {
+            const QString border = player.get("sub-border-color").toString();
+            QVERIFY(!border.isEmpty());
+            expect("sub-back-color", border);
+            settings.set("subtitles/background", false);
+            QTRY_VERIFY(player.get("sub-back-color").toString() != border);
+        }
         expect("sub-ass-override", "force");
         expect("sub-font", "Noto Sans CJK KR");
 
@@ -801,16 +989,15 @@ private slots:
         QCOMPARE(settings.recent().size(), 2);
 
         // A file that's gone isn't offered.
-        QVERIFY(QFile::remove(first));
-        {
-            Settings later(&player, &actions, file);
-            QTRY_COMPARE(later.recent().size(), 1);
-        }
-        settings.forgetRecent(second);
-        QCOMPARE(settings.lastFile(), first);
-        settings.clearRecent();
-        QVERIFY(settings.recent().isEmpty());
-        QCOMPARE(settings.lastFile(), QString());
+        QVERIFY(QFile::remove(second));
+        Settings later(&player, &actions, file);
+        QTRY_COMPARE(later.recent().size(), 1);
+        QCOMPARE(later.lastFile(), first);
+        later.forgetRecent(first);
+        QCOMPARE(later.lastFile(), QString());
+        later.clearRecent();
+        QVERIFY(later.recent().isEmpty());
+        QCOMPARE(later.lastFile(), QString());
     }
 
     // Plain white is 203 nits in HDR, and half as bright is a mid grey: neither
@@ -830,12 +1017,13 @@ private slots:
         const QString clip = dir.filePath("hdr.mkv");
         if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
             QSKIP("ffmpeg isn't installed");
-        // Three bands, side by side; only the container says it's HDR.
+        // Three bands, side by side. Apply the HDR tags after the lavfi
+        // input, since FFmpeg 5 loses them at that boundary.
         const QString bands = QString("color=black:s=640x360:r=5:d=4,format=yuv420p10le,"
-                                      "geq=lum='if(lt(X,213),%1,if(lt(X,426),%2,%3))':cb=512:cr=512,"
-                                      "setparams=color_primaries=bt2020:color_trc=%4:colorspace=bt2020nc:range=limited")
-                                  .arg(codes[0]).arg(codes[1]).arg(codes[2]).arg(transfer);
-        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", bands, "-c:v", "ffv1", clip}), 0);
+                                      "geq=lum='if(lt(X,213),%1,if(lt(X,426),%2,%3))':cb=512:cr=512")
+                                  .arg(codes[0]).arg(codes[1]).arg(codes[2]);
+        const QString tags = QString("setparams=color_primaries=bt2020:color_trc=%1:colorspace=bt2020nc:range=limited").arg(transfer);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", bands, "-vf", tags, "-c:v", "ffv1", clip}), 0);
 
         Player player(Player::Output::None);
         player.setFolderPlaylist(false);
@@ -866,8 +1054,16 @@ private slots:
             QSKIP("ffmpeg isn't installed");
         QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=640x360:r=25:d=10",
                                               "-f", "lavfi", "-i", "color=blue:s=640x360:r=25:d=10",
-                                              "-filter_complex", "[0][1]concat", "-c:v", "libx264", "-g", "25", clip}), 0);
-        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-display_rotation", "90", "-i", clip, "-c", "copy", turned}), 0);
+                                              "-filter_complex", "[0][1]concat", "-c:v", videoEncoder(), "-g", "25", clip}), 0);
+        QProcess turn;
+        turn.start("ffmpeg", {"-loglevel", "error", "-y", "-display_rotation", "90", "-i", clip, "-c", "copy", turned});
+        QVERIFY(turn.waitForFinished());
+        if (turn.exitCode() != 0 && turn.readAllStandardError().contains("display_rotation")) {
+            // FFmpeg 5 writes the display matrix from the rotate tag.
+            turn.start("ffmpeg", {"-loglevel", "error", "-y", "-i", clip, "-c", "copy", "-metadata:s:v:0", "rotate=90", turned});
+            QVERIFY(turn.waitForFinished());
+        }
+        QCOMPARE(turn.exitCode(), 0);
         const QString sound = dir.filePath("sound.m4a");
         QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=d=3", sound}), 0);
 
@@ -920,6 +1116,44 @@ private slots:
         QVERIFY(!thumbnailer.available());
     }
 
+    void scenePreviewsKeepTheirFrames()
+    {
+        QTemporaryDir dir;
+        Player player(Player::Output::None);
+        Thumbnailer thumbnailer(&player);
+        const std::unique_ptr<QQuickImageProvider> provider(thumbnailer.provider());
+        QVERIFY(loadPaused(player, makeClip(dir.filePath("scenes.mkv"))));
+        player.set("pause", true);
+        QTRY_VERIFY(player.paused() && player.seekable() && thumbnailer.available());
+        player.seekTo(1, true);
+        QTRY_VERIFY(qAbs(player.position() - 1) < 0.1);
+
+        // Open the browser with a timeline request still in flight.
+        thumbnailer.request(1.5);
+        thumbnailer.clear();
+        QSignalSpy ready(&thumbnailer, &Thumbnailer::sceneReady);
+        auto frame = [&](double at) {
+            const QString id = QUrl(thumbnailer.requestScene(at)).path().mid(1);
+            return provider->requestImage(id, nullptr, {});
+        };
+        QVERIFY(thumbnailer.requestScene(0.1).isEmpty());
+        QTRY_COMPARE(ready.size(), 1);
+        const QImage first = frame(0.1);
+        QVERIFY(!first.isNull());
+        // Inspect the bytes that end up in the GPU texture, including padding.
+        const auto *row = reinterpret_cast<const QRgb *>(first.constScanLine(first.height() / 2));
+        QCOMPARE(qAlpha(row[first.width() / 2]), 255);
+        // Distinct frames even inside one keyframe interval. Each URL
+        // still gives its own picture once another one has arrived.
+        QVERIFY(thumbnailer.requestScene(0.3).isEmpty());
+        QTRY_COMPARE(ready.size(), 2);
+        const QImage second = frame(0.3);
+        QVERIFY(!second.isNull() && second != first);
+        QCOMPARE(frame(0.1), first);
+        QVERIFY(thumbnailer.source().isEmpty());
+        QVERIFY(player.paused() && qAbs(player.position() - 1) < 0.1);
+    }
+
     void screenshotsSaveAndCopy()
     {
         QTemporaryDir dir;
@@ -953,6 +1187,58 @@ private slots:
         QVERIFY(!QFileInfo::exists(player.lastScreenshot()));
     }
 
+    void screenshotsCanOverlap()
+    {
+        QTemporaryDir dir;
+        Player player(Player::Output::None);
+        player.setScreenshotOptions(dir.filePath("shots"), false, "png");
+        QVERIFY(loadPaused(player, makeClip(dir.filePath("Holiday.mkv"))));
+        player.set("pause", true);
+        QTRY_VERIFY(player.paused() && player.videoSize().width() > 0);
+
+        QStringList saved;
+        connect(&player, &Player::osd, this, [&](const QString &kind) {
+            if (kind == "screenshot")
+                saved.append(player.lastScreenshot());
+        });
+        QGuiApplication::clipboard()->clear();
+        QSignalSpy osd(&player, &Player::osd);
+        player.screenshot(true);
+        player.screenshot();
+        player.screenshot();
+        QTRY_COMPARE_WITH_TIMEOUT(osd.count(), 3, 5000);
+        QCOMPARE(saved.size(), 2);
+        QVERIFY(saved.first() != saved.last());
+        for (const auto &path : saved)
+            QCOMPARE(QImage(path).size(), QSize(320, 240));
+        QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(320, 240));
+    }
+
+    void recentClipKeepsPlaybackAndLoop()
+    {
+        QTemporaryDir dir;
+        qputenv("OMARCHY_SCREENRECORD_DIR", dir.filePath("out").toUtf8());
+        const auto cleanup = qScopeGuard([] { qunsetenv("OMARCHY_SCREENRECORD_DIR"); });
+        Player player(Player::Output::None);
+        QVERIFY(loadPaused(player, makeClip(dir.filePath("Film.mkv"), 52)));
+        player.set("pause", true);
+        player.set("ab-loop-a", 1);
+        player.set("ab-loop-b", 49);
+        QTRY_COMPARE(player.loopEnd(), 49.0);
+        for (const int at : {45, 6}) {
+            player.seekTo(at, true);
+            QTRY_VERIFY(qAbs(player.get("time-pos").toDouble() - at) < 0.04);
+            player.saveClip(true);
+            const QString name = at == 45 ? "Film 00.00.15-00.00.45.mkv" : "Film 00.00.00-00.00.06.mkv";
+            QTRY_COMPARE(player.lastClip(), dir.filePath("out/" + name));
+            QVERIFY(QFileInfo(player.lastClip()).size() > 0);
+            QVERIFY(player.paused());
+            QVERIFY(qAbs(player.position() - at) < 0.04);
+            QCOMPARE(player.loopStart(), 1.0);
+            QCOMPARE(player.loopEnd(), 49.0);
+        }
+    }
+
     void clipsAreSaved_data()
     {
         QTest::addColumn<QString>("extension");
@@ -963,7 +1249,7 @@ private slots:
         QTest::newRow("ts") << "ts" << "ts" << false;
         QTest::newRow("avi") << "avi" << "mkv" << false;
         QTest::newRow("mpg") << "mpg" << "mkv" << false;
-        // An H.264 video isn't WebM, whatever its name says.
+        // A Matroska file with a video codec that WebM doesn't support.
         QTest::newRow("misnamed") << "webm" << "mkv" << false;
     }
 
@@ -974,6 +1260,11 @@ private slots:
         QFETCH(QString, extension);
         QFETCH(QString, saved);
         QFETCH(bool, exact);
+        // Some distro FFmpeg builds omit MOV text. Still check the exact
+        // MP4 cut and A/V alignment on those builds.
+        const bool captions = exact && encoders().contains(" mov_text ");
+        if (exact && !captions)
+            qInfo("FFmpeg has no MOV text encoder, testing MP4 with audio and video only");
         QTemporaryDir dir;
         const QString path = dir.filePath("Holiday: 100% fun." + extension);
         {
@@ -983,13 +1274,13 @@ private slots:
                                          "3\n00:00:11,000 --> 00:00:12,000\nInside\n");
             QProcess ffmpeg;
             QStringList arguments{"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25", "-f", "lavfi", "-i", "sine"};
-            if (exact)
+            if (captions)
                 arguments << "-f" << "srt" << "-i" << dir.filePath("lines") << "-c:s" << "mov_text";
-            arguments << QStringList{"-t", "20", "-g", "100", "-c:v", extension == "mpg" ? "mpeg2video" : "libx264"};
+            arguments << QStringList{"-t", "20", "-g", "100", "-c:v", extension == "mpg" ? "mpeg2video" : videoEncoder()};
             if (extension == "webm")
                 arguments << "-f" << "matroska";
             ffmpeg.start("ffmpeg", arguments << "file:" + path);
-            QVERIFY(ffmpeg.waitForFinished(30000) && ffmpeg.exitCode() == 0);
+            QVERIFY2(ffmpeg.waitForFinished(30000) && ffmpeg.exitCode() == 0, ffmpeg.readAllStandardError().constData());
         }
         qputenv("OMARCHY_SCREENRECORD_DIR", dir.filePath("clips").toUtf8());
         const auto cleanup = qScopeGuard([] { qunsetenv("OMARCHY_SCREENRECORD_DIR"); });
@@ -1038,7 +1329,7 @@ private slots:
         Player check(Player::Output::None);
         QVERIFY(loadPaused(check, clip));
         QTRY_VERIFY(check.duration() > 0);
-        if (exact) {
+        if (captions) {
             QProcess lines;
             lines.start("ffmpeg", {"-v", "error", "-i", "file:" + clip, "-map", "0:s", "-f", "srt", "-"});
             QVERIFY(lines.waitForFinished(10000));
@@ -1249,7 +1540,8 @@ private slots:
         write(dir.filePath("Film.ko.srt"), "1\n00:00:00,000 --> 00:00:01,500\n안녕\n");
         write(dir.filePath("Film.en.srt"), "1\n00:00:00,000 --> 00:00:01,500\nHello\n");
         Player player(Player::Output::None);
-        player.set("slang", "ko,kor");
+        // English comes first on disk, but second in the user's list.
+        player.set("slang", "ko,en");
         player.setSecondLanguage({"en", "eng"});
         player.command({"set", "pause", "yes"});
         player.openPaths({clip});
@@ -1278,6 +1570,74 @@ private slots:
         player.command({"add", "chapter", "1"}, "chapter");
         QTRY_VERIFY_WITH_TIMEOUT(!osd.isEmpty(), 5000);
         QCOMPARE(osd.last().first().toString(), QString("chapter-none"));
+    }
+
+    void subtitleSearchUsesTheSelectedStream()
+    {
+        QTemporaryDir dir;
+        const QString video = makeClip(dir.filePath("source.mkv"), 12);
+        const QString one = dir.filePath("one.srt"), two = dir.filePath("two.srt");
+        write(one, "1\n00:00:01,000 --> 00:00:03,000\nFirst\n");
+        write(two, "1\n00:00:05,250 --> 00:00:07,750\n<i>Blue</i>\nbridge\n");
+        const QString film = dir.filePath("film.mkv");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-i", video, "-i", one, "-i", two,
+                                             "-map", "0", "-map", "1", "-map", "2", "-c", "copy", film}), 0);
+        Player player(Player::Output::None);
+        QVERIFY(loadPaused(player, film));
+        player.set("pause", true);
+        player.set("sid", 2);
+        player.set("sub-delay", 0.5);
+        QTRY_COMPARE(player.get("sid").toInt(), 2);
+        QTRY_COMPARE(player.subDelay(), 0.5);
+        QSignalSpy lines(&player, &Player::subtitleLinesReady);
+        player.readSubtitleLines();
+        player.cancelSubtitleRead();
+        player.readSubtitleLines();
+        QTRY_COMPARE(lines.count(), 1);
+        const QVariantList cues = lines.takeFirst().first().toList();
+        QCOMPARE(cues.size(), 1);
+        const auto line = cues.first().toMap();
+        QCOMPARE(line.value("text").toString(), "Blue bridge");
+        QCOMPARE(line.value("start").toDouble(), 5.75);
+        QCOMPARE(line.value("end").toDouble(), 8.25);
+        player.set("sid", "no");
+        QTRY_COMPARE(player.get("sid").toInt(), 0);
+        player.readSubtitleLines();
+        QTRY_COMPARE(lines.count(), 1);
+        QVERIFY(lines.first().first().toList().isEmpty());
+    }
+
+    void subtitleLoopAndSearchFollowSync()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("Film.mkv"), 12);
+        write(dir.filePath("Film.ko.srt"), "1\n00:00:05,000 --> 00:00:07,000\n반가워요\n");
+        Player player(Player::Output::None);
+        QVERIFY(loadPaused(player, clip));
+        player.set("pause", true);
+        QTRY_VERIFY(player.get("sid").toInt() > 0);
+        player.set("sub-delay", 1.0);
+        player.seekTo(7.5, true);
+        QTRY_VERIFY(player.get("sub-start").isValid());
+        QSignalSpy lines(&player, &Player::subtitleLinesReady);
+        player.readSubtitleLines();
+        QTRY_COMPARE(lines.count(), 1);
+        const QVariantList cues = lines.first().first().toList();
+        QCOMPARE(cues.size(), 1);
+        QCOMPARE(cues.first().toMap().value("text").toString(), "반가워요");
+        QCOMPARE(cues.first().toMap().value("start").toDouble(), 6.0);
+        player.loopSubtitle();
+        QTRY_COMPARE(player.loopStart(), 6.0);
+        QTRY_COMPARE(player.loopEnd(), 8.0);
+        QTRY_VERIFY(qAbs(player.position() - 6.0) < 0.05);
+        player.setLoopPoint("clear");
+        QTRY_COMPARE(player.loopEnd(), -1.0);
+        player.set("sid", "no");
+        QTRY_COMPARE(player.get("sid").toInt(), 0);
+        player.readSubtitleLines();
+        QTRY_COMPARE(lines.count(), 2);
+        QCOMPARE(lines.last().first().toList(), cues);
+        QCOMPARE(player.get("sid").toInt(), 0);
     }
 
     void subtitlesSyncByEar()
@@ -1336,7 +1696,15 @@ private slots:
         QTRY_VERIFY(player.get("sid").toInt() != first);
         QCOMPARE(press(46, true), "sub-heard");
         QVERIFY(qAbs(delay() - 3) < 0.06);
+        // The same goes for a line heard before switching tracks.
+        player.command({"set", "sid", first});
+        QTRY_COMPARE(player.get("sid").toInt(), first);
+        QCOMPARE(press(47, false), "sub-seen");
+        QVERIFY(qAbs(delay() - 3) < 0.06);
+        QCOMPARE(press(48, true), "sub-delay");
+        QVERIFY(qAbs(delay() - 4) < 0.06);
         // Nor does one file about the next.
+        QCOMPARE(press(5, true), "sub-heard");
         QVERIFY(loadPaused(player, other));
         QTRY_VERIFY(player.get("sid").toInt() > 0);
         QCOMPARE(press(10, false), "sub-seen");
@@ -1344,14 +1712,82 @@ private slots:
         QTRY_VERIFY(!player.get("sid").toInt());
         QCOMPARE(press(11, true), "sub-sync-none");
     }
+    void seekingCanBeUndone()
+    {
+        QTemporaryDir dir;
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        QVERIFY(loadPaused(player, makeClip(dir.filePath("plain.mkv"), 20)));
+        player.set("pause", true);
+        QTRY_VERIFY(player.paused() && player.seekable());
+        const double start = player.position();
+        // A timeline drag can send many seeks before the precise final seek.
+        player.seekTo(10, false);
+        QTRY_VERIFY(player.position() > 5);
+        player.seekTo(13, true);
+        QTRY_VERIFY(qAbs(player.position() - 13) < 0.2);
+        actions.trigger("undo-seek");
+        QTRY_VERIFY(qAbs(player.position() - start) < 0.2);
+        actions.trigger("undo-seek");
+        QTRY_VERIFY(qAbs(player.position() - 13) < 0.2);
+        QVERIFY(player.paused());
+    }
+
+    void bookmarksStayWithTheirFile()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("settings.ini");
+        const QString clip = makeClip(dir.filePath("동영상 100%.mkv"), 20);
+        const QString other = makeClip(dir.filePath("other.mkv"));
+        {
+            Player player(Player::Output::None);
+            Actions actions(&player);
+            Settings settings(&player, &actions, file);
+            QVERIFY(loadPaused(player, clip));
+            player.set("pause", true);
+            QTRY_VERIFY(player.paused() && player.seekable());
+            for (double at : {11.0, 3.5}) {
+                player.seekTo(at, true);
+                QTRY_VERIFY(qAbs(player.position() - at) < 0.1);
+                actions.trigger("bookmark-toggle");
+            }
+            QCOMPARE(player.markers().size(), 2);
+            QVERIFY(player.chapters().isEmpty());
+            QVERIFY(loadPaused(player, other));
+            QVERIFY(player.markers().isEmpty());
+        }
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        Settings settings(&player, &actions, file);
+        settings.clearRecent();
+        QVERIFY(loadPaused(player, clip));
+        player.set("pause", true);
+        QTRY_VERIFY(player.paused() && player.seekable());
+        QCOMPARE(player.markers().size(), 2);
+        const QVariantMap first = player.markers().first().toMap();
+        QCOMPARE(first.value("bookmark").toInt(), 1);
+        QVERIFY(qAbs(first.value("time").toDouble() - 3.5) < 0.1);
+        player.goToMarker(first);
+        QTRY_VERIFY(qAbs(player.position() - 3.5) < 0.1);
+        actions.trigger("bookmark-toggle");
+        QCOMPARE(player.markers().size(), 1);
+        actions.trigger("marker-next");
+        QTRY_VERIFY(qAbs(player.position() - 11) < 0.1);
+        actions.trigger("bookmark-toggle");
+        QVERIFY(player.markers().isEmpty());
+        QVERIFY(loadPaused(player, clip));
+        QVERIFY(player.markers().isEmpty());
+    }
+
     void chaptersAreListed()
     {
         QTemporaryDir dir;
         const QString plain = makeClip(dir.filePath("plain.mkv"), 6), clip = dir.filePath("chapters.mkv");
         write(dir.filePath("chapters.txt"), ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=2\ntitle=Opening\n"
                                             "[CHAPTER]\nTIMEBASE=1/1\nSTART=2\nEND=4\n[CHAPTER]\nTIMEBASE=1/1\nSTART=4\nEND=6\ntitle=End\n");
-        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-i", plain, "-i", dir.filePath("chapters.txt"),
-                                              "-map_metadata", "1", "-map", "0", "-c", "copy", clip}), 0);
+        // Start exactly at zero. AAC priming offsets chapters on older FFmpeg.
+        QCOMPARE(QProcess::execute("ffmpeg", {"-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:d=6",
+                                              "-i", dir.filePath("chapters.txt"), "-map_metadata", "1", "-c:v", "ffv1", clip}), 0);
         Player player(Player::Output::None);
         player.setFolderPlaylist(false);
         QVERIFY(player.chapters().isEmpty());
@@ -1364,6 +1800,24 @@ private slots:
         player.command({"set", "chapter", 2}, "chapter");
         QTRY_COMPARE(player.chapter(), 2);
         QTRY_VERIFY(qAbs(player.position() - 4) < 0.3);
+
+        // The Shift keys step through both kinds of marker. Ctrl keeps
+        // skipping straight to chapters.
+        Actions actions(&player);
+        player.set("pause", true);
+        QTRY_VERIFY(player.paused());
+        player.seekTo(3, true);
+        QTRY_VERIFY(qAbs(player.position() - 3) < 0.1);
+        actions.trigger("bookmark-toggle");
+        actions.trigger("marker-previous");
+        QTRY_VERIFY(qAbs(player.position() - 2) < 0.1);
+        actions.trigger("marker-next");
+        QTRY_VERIFY(qAbs(player.position() - 3) < 0.1);
+        actions.trigger("chapter-next");
+        QTRY_VERIFY(qAbs(player.position() - 4) < 0.1);
+        actions.trigger("marker-previous");
+        QTRY_VERIFY(qAbs(player.position() - 3) < 0.1);
+        QVERIFY(player.paused());
 
         // The next file's chapters, or none, take their place.
         QVERIFY(loadPaused(player, plain));
@@ -1408,7 +1862,7 @@ private slots:
 
         QSignalSpy osd(&player, &Player::osd);
         QSignalSpy window(&actions, &Actions::windowAction);
-        const QStringList skipped{"quit", "open-file", "open-clipboard", "stop", "previous-file", "next-file", "play-pause"};
+        const QStringList skipped{"quit", "open-file", "open-clipboard", "stop", "previous-file", "next-file", "play-pause", "save-recent"};
         for (const auto &spec : Actions::specs()) {
             if (skipped.contains(spec.id))
                 continue;
@@ -1429,6 +1883,9 @@ private slots:
             if (spec.id.startsWith("loop-")) expected = {"ab-loop"};
             if (spec.id == "sleep-timer") expected = {"sleep-timer"};
             if (spec.id == "save-clip") expected = {"clip-none"};
+            if (spec.id == "sub-line-loop") expected = {"subtitle-copy-none"};
+            if (spec.id == "bookmark-toggle") expected = {"bookmark-added"};
+            if (spec.id.startsWith("marker-")) expected = {"marker-none", "bookmark"};
             if (spec.id == "screenshot") expected = {"screenshot"};
             if (spec.id == "copy-frame") expected = {"screenshot-copy"};
             if (spec.id == "picture-reset") expected = {"picture-reset", "picture-back"};
@@ -1559,6 +2016,14 @@ private slots:
         call("Stop");
         QTRY_VERIFY(player.idle());
         QCOMPARE(get(control, "PlaybackStatus").toString(), QString("Stopped"));
+        QVERIFY(get(control, "CanPlay").toBool());
+        QVERIFY(!get(control, "CanPause").toBool());
+        call("Play");
+        QTRY_VERIFY(!player.idle() && !player.paused());
+        call("Stop");
+        QTRY_VERIFY(player.idle());
+        call("PlayPause");
+        QTRY_VERIFY(!player.idle() && !player.paused());
     }
 
     // Picture in picture: a third of the monitor, the video's shape, in the
@@ -1582,13 +2047,43 @@ private slots:
                                     {"reserved", QJsonArray{0, 0, 0, 40}}};
         QCOMPARE(Desktop::cornerFor(bottomBar, 0).bottom() + 1, 1080 - 40 - 20);
         QCOMPARE(Desktop::cornerFor(bottomBar, 0).size(), QSize(640, 360));
+    }
 
-        // Outside Hyprland it does nothing.
-        qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
-        Desktop desktop;
+    void pictureInPictureRestoresTheWindow()
+    {
+        Desktop desktop(nullptr, {});
         QVERIFY(!desktop.available());
         desktop.setPictureInPicture(true);
         QVERIFY(!desktop.pictureInPicture());
+
+        QWindow window;
+        window.setMinimumSize({520, 320});
+        window.setGeometry(32, 48, 640, 380);
+        const auto flags = window.flags();
+        const auto geometry = window.geometry();
+        desktop.setWindow(&window);
+        QVERIFY(desktop.available());
+        QSignalSpy changes(&desktop, &Desktop::pictureInPictureChanged);
+        desktop.setPictureInPicture(true);
+        desktop.setPictureInPicture(true);
+        QVERIFY(desktop.pictureInPicture());
+        QVERIFY(window.flags().testFlag(Qt::WindowStaysOnTopHint));
+        const auto screen = window.screen()->availableGeometry();
+        QCOMPARE(window.geometry().bottomRight(), screen.bottomRight() - QPoint(20, 20));
+        QVERIFY(window.width() >= window.minimumWidth());
+        QVERIFY(window.height() >= window.minimumHeight());
+        desktop.setPictureInPicture(false);
+        QCOMPARE(window.geometry(), geometry);
+        QCOMPARE(window.minimumSize(), QSize(520, 320));
+        QCOMPARE(window.flags(), flags);
+        QCOMPARE(changes.count(), 2);
+
+        window.setWindowState(Qt::WindowMaximized);
+        desktop.setPictureInPicture(true, 9.0 / 16);
+        QVERIFY(window.width() >= 240);
+        QCOMPARE(window.windowState(), Qt::WindowNoState);
+        desktop.setPictureInPicture(false);
+        QCOMPARE(window.windowState(), Qt::WindowMaximized);
     }
 
     void theLastFileEndingIsReported()
@@ -1642,17 +2137,38 @@ private:
         file.write(contents);
     }
 
+    static const QByteArray &encoders()
+    {
+        static const QByteArray names = [] {
+            QProcess ffmpeg;
+            ffmpeg.start("ffmpeg", {"-hide_banner", "-encoders"});
+            ffmpeg.waitForFinished();
+            return ffmpeg.readAllStandardOutput();
+        }();
+        return names;
+    }
+
+    // Fedora's ffmpeg-free ships the native MPEG-4 encoder without x264.
+    static QString videoEncoder()
+    {
+        return encoders().contains(" libx264 ") ? "libx264" : "mpeg4";
+    }
+
     // A two-second test pattern with a tone, made with ffmpeg.
     static QString makeClip(const QString &path, int seconds = 2)
     {
         if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
             QTest::qSkip("ffmpeg isn't installed", __FILE__, __LINE__);
         QProcess ffmpeg;
-        ffmpeg.start("ffmpeg", {"-hide_banner", "-loglevel", "error", "-y",
+        QStringList args{"-hide_banner", "-loglevel", "error", "-y",
                                 "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25",
                                 "-f", "lavfi", "-i", "sine=frequency=440",
-                                "-t", QString::number(seconds), "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", path});
-        ffmpeg.waitForFinished(30000);
+                                "-t", QString::number(seconds), "-c:v", videoEncoder()};
+        if (videoEncoder() == "libx264")
+            args << "-preset" << "ultrafast";
+        ffmpeg.start("ffmpeg", args << "-c:a" << "aac" << path);
+        if (!ffmpeg.waitForFinished(30000) || ffmpeg.exitCode() != 0)
+            QTest::qFail(ffmpeg.readAllStandardError().constData(), __FILE__, __LINE__);
         return path;
     }
 };

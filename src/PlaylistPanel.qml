@@ -12,10 +12,11 @@ Rectangle {
     readonly property int rowHeight: 34
 
     // Only the entries with every word of this in their name, if there's any.
-    readonly property var words: plain(filter.displayText).split(/\s+/).filter(function (word) { return word !== ""; })
+    readonly property var words: Format.plain(filter.displayText).split(/\s+/).filter(function (word) { return word !== ""; })
     readonly property bool filtering: words.length > 0
     // The keys are for typing, not for the player.
     readonly property bool typing: filter.activeFocus
+    readonly property bool menuOpen: rowMenu.visible
 
     signal closeRequested()
 
@@ -25,14 +26,8 @@ Rectangle {
         filter.selectAll();
     }
 
-    // Capitals and accents don't matter when looking for something. Hangul
-    // comes apart into letters too, so a half-typed syllable finds its word.
-    function plain(text) {
-        return String(text).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    }
-
     function matches(entry) {
-        var text = plain(name(entry) + " " + Format.fileName(String(entry.filename || "")));
+        var text = Format.plain(name(entry) + " " + Format.fileName(String(entry.filename || "")));
         return words.every(function (word) { return text.indexOf(word) >= 0; });
     }
 
@@ -74,8 +69,9 @@ Rectangle {
         Label {
             id: heading
             anchors.left: parent.left
-            anchors.leftMargin: 16
+            anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
+            visible: x + implicitWidth + (counter.visible ? counter.implicitWidth + 10 : 0) <= buttons.x - 4
             text: qsTr("Playlist")
             color: theme.stageMuted
             font.pixelSize: 10
@@ -84,17 +80,24 @@ Rectangle {
             font.letterSpacing: 1.4
         }
         Label {
-            anchors.left: heading.right
-            anchors.leftMargin: 10
+            id: counter
+            anchors.left: heading.visible ? heading.right : parent.left
+            anchors.leftMargin: heading.visible ? 10 : 8
+            anchors.right: buttons.left
+            anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
             visible: player.playlistCount > 0
             text: player.playlistPosition >= 0 ? (player.playlistPosition + 1) + " / " + player.playlistCount
                                                : player.playlistCount
             color: theme.stageForeground
             font.pixelSize: 11
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 9
+            elide: Text.ElideRight
         }
 
         Row {
+            id: buttons
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
@@ -146,11 +149,11 @@ Rectangle {
         color: panel.shade(0.08)
     }
 
-    // Shown when the list is long enough to look through, or asked for.
+    // Removing a match can shorten the list. Keep the search there to clear.
     Item {
         id: filterBox
         property bool asked: false
-        readonly property bool shown: asked || player.playlistCount >= 10
+        readonly property bool shown: asked || player.playlistCount >= 10 || panel.typing || panel.filtering
 
         anchors.left: parent.left
         anchors.right: parent.right
@@ -191,7 +194,7 @@ Rectangle {
                 color: panel.ink
                 selectionColor: theme.accent
                 selectedTextColor: theme.accentForeground
-                font.family: "monospace"
+                font.family: theme.fontFamily
                 font.pixelSize: 12
                 clip: true
 
@@ -204,8 +207,8 @@ Rectangle {
                 Keys.onEscapePressed: leave()
                 Keys.onUpPressed: list.pick(list.picked - 1)
                 Keys.onDownPressed: list.pick(list.picked + 1)
-                Keys.onReturnPressed: list.playPicked()
-                Keys.onEnterPressed: list.playPicked()
+                Keys.onReturnPressed: (event) => list.playPicked(event.modifiers & Qt.ShiftModifier)
+                Keys.onEnterPressed: (event) => list.playPicked(event.modifiers & Qt.ShiftModifier)
 
                 Label {
                     anchors.fill: parent
@@ -247,6 +250,35 @@ Rectangle {
                     onClicked: filter.leave()
                 }
             }
+        }
+    }
+
+    // Rows are rebuilt when the playlist changes. Keep the menu tied to
+    // the same entry even if it moves while the menu is open.
+    SubMenu {
+        id: rowMenu
+        minimumWidth: 160
+        property var entryId: null
+        readonly property int at: entryId === null ? -1 : player.playlist.findIndex(entry => entry.id === entryId)
+        onAtChanged: if (at < 0 && visible) close()
+        onClosed: entryId = null
+
+        MenuEntry {
+            text: qsTr("Play Now")
+            keyLabel: panel.filtering ? "Enter" : ""
+            onTriggered: player.playIndex(rowMenu.at)
+        }
+        MenuEntry {
+            text: qsTr("Play Next")
+            keyLabel: panel.filtering ? "Shift+Enter" : ""
+            enabled: !player.idle && player.playlistPosition >= 0 && rowMenu.at !== player.playlistPosition
+                     && rowMenu.at !== player.playlistPosition + 1
+            onTriggered: player.playNext(rowMenu.at)
+        }
+        MenuEntry {
+            text: qsTr("Remove from Playlist")
+            startsSection: true
+            onTriggered: player.removeIndex(rowMenu.at)
         }
     }
 
@@ -391,7 +423,7 @@ Rectangle {
                     if (stack.settling === same)
                         stack.dragged = null;
                 }
-                list.refresh();
+                list.refresh(true);
             }
         }
 
@@ -399,6 +431,19 @@ Rectangle {
             id: settled
             interval: 500
             onTriggered: if (stack.settling) stack.dragged = null
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: (point) => {
+                const index = list.indexAt(point.position.x, point.position.y + list.contentY);
+                if (index < 0)
+                    return;
+                if (panel.filtering)
+                    list.picked = index;
+                rowMenu.entryId = list.model[index].entry.id;
+                rowMenu.popup(stack, point.position.x, point.position.y);
+            }
         }
 
         DragHandler {
@@ -436,8 +481,6 @@ Rectangle {
             // should stay where it was scrolled to.
             model: []
             boundsBehavior: Flickable.StopAtBounds
-            // Dragging with the mouse moves a row; the wheel scrolls.
-            acceptedButtons: Qt.NoButton
 
             // mpv's id for what was playing at the last refresh.
             property var playingId
@@ -452,9 +495,14 @@ Rectangle {
                 positionViewAtIndex(picked, ListView.Contain);
             }
 
-            function playPicked() {
-                if (panel.filtering && picked < count)
+            function playPicked(next) {
+                if (panel.filtering && picked < count) {
+                    if (next) {
+                        player.playNext(model[picked].at);
+                        return;
+                    }
                     player.playIndex(model[picked].at);
+                }
                 if (count > 0)
                     filter.leave();
             }
@@ -471,13 +519,19 @@ Rectangle {
             }
 
             // Rows are the entries with their places in the playlist.
-            function refresh() {
+            function refresh(keepPick) {
                 var y = contentY, entries = player.playlist;
+                const selected = keepPick && panel.filtering && picked < count ? model[picked].entry.id : null;
                 var rows = entries.map(function (entry, index) { return { entry: entry, at: index }; });
                 model = panel.filtering ? rows.filter(function (row) { return panel.matches(row.entry); }) : rows;
                 picked = Math.max(0, Math.min(picked, count - 1));
                 forceLayout();
                 contentY = Math.max(0, Math.min(y, contentHeight - height));
+                if (selected !== null) {
+                    const index = model.findIndex(row => row.entry.id === selected);
+                    if (index >= 0 && index !== picked)
+                        pick(index);
+                }
                 // Another file started: bring it into view. Moving the one
                 // that's playing isn't that.
                 for (var i = 0; i < entries.length; ++i) {
@@ -489,7 +543,12 @@ Rectangle {
                 }
             }
 
-            Component.onCompleted: refresh()
+            Component.onCompleted: {
+                // Dragging with the mouse moves a row; the wheel scrolls.
+                if ("acceptedButtons" in list)
+                    list.acceptedButtons = Qt.NoButton;
+                refresh();
+            }
             Connections {
                 target: panel
                 function onWordsChanged() { list.look(); }
@@ -521,7 +580,7 @@ Rectangle {
                     // Its place is kept open while it's under the pointer.
                     visible: !(stack.dragging && entry.index === stack.from)
                     y: panel.filtering ? 0 : (place - entry.index) * panel.rowHeight
-                    picked: panel.filtering && panel.typing && entry.index === list.picked
+                    picked: panel.menuOpen ? entry.at === rowMenu.at : panel.filtering && panel.typing && entry.index === list.picked
 
                     Behavior on y {
                         enabled: stack.dragging

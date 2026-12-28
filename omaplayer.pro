@@ -1,4 +1,5 @@
 QT += core gui qml quick quickcontrols2 dbus
+!versionAtLeast(QT_VERSION, 6.4): error("OmaPlayer requires Qt 6.4 or newer")
 
 CONFIG += c++17 release link_pkgconfig qtquickcompiler
 PKGCONFIG += mpv
@@ -6,8 +7,13 @@ TARGET = omaplayer
 TEMPLATE = app
 
 # The one place the version lives; bin/release bumps it.
-VERSION = 1.1.0
+VERSION = 1.5.0
 DEFINES += OMAPLAYER_VERSION=\\\"$$VERSION\\\"
+
+# A version bump changes main's compiler flags, which make doesn't track.
+versionObject.target = main.o
+versionObject.depends = $$PWD/omaplayer.pro
+QMAKE_EXTRA_TARGETS += versionObject
 
 HEADERS += \
     src/actions.h \

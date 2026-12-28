@@ -20,15 +20,17 @@ Item {
     readonly property real shown: holding ? target : player.position
     readonly property real fraction: duration > 0 ? Math.max(0, Math.min(1, shown / duration)) : 0
     readonly property color ink: theme.stageForeground
-    readonly property var chapters: player.chapters
+    readonly property var markers: player.markers
 
     // The chapter at a moment, for the hover label.
     function chapterAt(seconds) {
         var title = "";
-        chapters.forEach(function (chapter) {
-            if (chapter.time <= seconds)
-                title = chapter.title || "";
-        });
+        for (var i = 0; i < markers.length && markers[i].time <= seconds; ++i) {
+            if (markers[i].bookmark && markers[i].time === seconds)
+                return qsTr("Bookmark %1").arg(markers[i].bookmark);
+            if (!markers[i].bookmark)
+                title = markers[i].title || "";
+        }
         return title;
     }
 
@@ -80,16 +82,21 @@ Item {
             color: theme.accent
         }
 
-        // Where each chapter starts, as the Windows players mark them.
+        // Chapter ticks and bookmark diamonds sit just above the timeline.
         Repeater {
-            model: bar.duration > 0 ? bar.chapters.filter(function (chapter) { return chapter.time > 0; }) : []
+            model: bar.usable ? bar.markers : []
             delegate: Rectangle {
                 required property var modelData
-                x: track.width * modelData.time / bar.duration - width / 2
-                y: (parent.height - height) / 2
-                width: 2
-                height: track.height + 6
-                color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.75)
+                readonly property bool bookmark: !!modelData.bookmark
+                visible: bookmark || modelData.time > 0
+                x: bar.xAt(modelData.time) - width / 2
+                y: bookmark ? 1 - height : (parent.height - height) / 2
+                width: bookmark ? 8 : 2
+                height: bookmark ? 8 : track.height + 6
+                rotation: bookmark ? 45 : 0
+                color: bookmark ? theme.accent : Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.75)
+                border.width: bookmark ? 1 : 0
+                border.color: theme.stage
             }
         }
 
@@ -147,9 +154,10 @@ Item {
         id: preview
 
         readonly property bool pictured: thumbnailer.source !== "" && !mouse.pressed
-        readonly property real at: bar.duration * Math.max(0, Math.min(1, mouse.mouseX / bar.width))
+        readonly property real at: mouse.pressed ? bar.target : mouse.valueAt(mouse.mouseX)
+        readonly property string title: visible ? bar.chapterAt(at) : ""
         // While dragging, the video itself shows where you are.
-        readonly property bool wanted: visible && !mouse.pressed && settings.values["video/thumbnails"] === true
+        readonly property bool wanted: visible && !mouse.pressed && !win.sceneOpen && settings.values["video/thumbnails"] === true
 
         function ask() {
             if (wanted)
@@ -161,7 +169,7 @@ Item {
         onAtChanged: Qt.callLater(ask)
         onWantedChanged: wanted ? Qt.callLater(ask) : thumbnailer.clear()
 
-        visible: bar.usable && mouse.containsMouse
+        visible: bar.usable && (mouse.containsMouse || mouse.pressed) && !win.sceneOpen
         width: Math.max(pictured ? picture.width + 8 : 0, hoverTime.width + 14)
         height: (pictured ? picture.height + 4 : 0) + hoverTime.implicitHeight + 8
         x: Math.max(0, Math.min(bar.width - width, mouse.mouseX - width / 2))
@@ -189,51 +197,95 @@ Item {
             // A long chapter title doesn't stretch the box past its picture.
             width: Math.min(implicitWidth, Math.max(240, preview.pictured ? picture.width : 0) - 6, bar.width - 14)
             elide: Text.ElideRight
-            text: Format.time(preview.at) + (bar.chapterAt(preview.at) !== "" ? "  ·  " + bar.chapterAt(preview.at) : "")
+            text: (mouse.pressed && mouse.fine ? Format.precise(preview.at) : Format.time(preview.at))
+                  + (preview.title ? "  ·  " + preview.title : "")
             color: theme.stageForeground
-            font.family: "monospace"
             font.pixelSize: 12
         }
     }
 
     MouseArea {
         id: mouse
+
+        property real wheelDelta: 0
+        property bool fine: false
+        property bool relative: false
+        property real lastX
+
         anchors.fill: parent
-        enabled: bar.usable
+        // Hiding the hit area also cancels a drag when the file ends.
+        visible: bar.usable
         hoverEnabled: true
         preventStealing: true
         cursorShape: Qt.PointingHandCursor
 
         function valueAt(x) {
-            return bar.duration * Math.max(0, Math.min(1, x / width));
+            var at = bar.duration * Math.max(0, Math.min(1, x / width));
+            // A diamond is a click target. Drag below it for uninterrupted scrubbing.
+            if (mouseY < track.y + 1) {
+                var distance = 6;
+                for (var marker of bar.markers) {
+                    var dx = Math.abs(bar.xAt(marker.time) - x);
+                    if (marker.bookmark && dx < distance) {
+                        at = marker.time;
+                        distance = dx;
+                    }
+                }
+            }
+            return at;
+        }
+
+        // Shift starts from the playhead, even on a two-hour film. Switching
+        // precision mid-drag must never jump to the pointer's absolute time.
+        function drag(event) {
+            fine = !!(event.modifiers & Qt.ShiftModifier);
+            relative = relative || fine;
+            const range = fine ? Math.min(120, bar.duration / 10) : bar.duration;
+            const next = bar.target + (event.x - lastX) * range / width;
+            bar.target = relative ? Math.max(0, Math.min(bar.duration, next)) : valueAt(event.x);
+            lastX = event.x;
         }
 
         onPressed: (event) => {
-            bar.target = valueAt(event.x);
+            settle.stop();
+            fine = relative = !!(event.modifiers & Qt.ShiftModifier);
+            lastX = event.x;
+            bar.target = fine ? bar.shown : valueAt(event.x);
             bar.holding = true;
-            player.seekTo(bar.target, false);
+            if (!fine)
+                player.seekTo(bar.target, false);
         }
         onPositionChanged: (event) => {
             if (!pressed)
                 return;
-            bar.target = valueAt(event.x);
+            drag(event);
             if (!scrub.running)
                 scrub.start();
         }
         onReleased: (event) => {
-            bar.target = valueAt(event.x);
+            drag(event);
             scrub.stop();
             player.seekTo(bar.target, true);
             settle.restart();
         }
-        onWheel: (wheel) => actions.trigger(wheel.angleDelta.y > 0 ? "seek-forward" : "seek-back")
+        onCanceled: {
+            scrub.stop();
+            bar.holding = false;
+        }
+        onWheel: (wheel) => {
+            wheelDelta += wheel.angleDelta.y;
+            while (Math.abs(wheelDelta) >= 120) {
+                actions.trigger(wheelDelta > 0 ? "seek-forward" : "seek-back");
+                wheelDelta -= wheelDelta > 0 ? 120 : -120;
+            }
+        }
     }
 
-    // Keyframe seeks while dragging, at most every 60 ms.
+    // Only fine scrubbing decodes exact frames while dragging.
     Timer {
         id: scrub
         interval: 60
-        onTriggered: player.seekTo(bar.target, false)
+        onTriggered: player.seekTo(bar.target, mouse.fine)
     }
 
     Timer {

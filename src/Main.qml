@@ -16,7 +16,7 @@ ApplicationWindow {
 
     // The clear color. mpv draws the picture over it, under everything else.
     color: "black"
-    font.family: "monospace"
+    font.family: theme.fontFamily
     font.pixelSize: 13
 
     // Menus and sheets follow the Omarchy theme, light or dark; the bar and
@@ -25,7 +25,15 @@ ApplicationWindow {
     Material.accent: theme.accent
     Material.background: theme.background
     Material.foreground: theme.foreground
-    Material.roundedScale: theme.radius
+    Component.onCompleted: {
+        if ("roundedScale" in win.Material)
+            win.Material.roundedScale = Qt.binding(() => theme.radius);
+    }
+    // Qt 6.4 has the outline but no QtQuick.Effects for the soft shadow.
+    readonly property Component textShadow: {
+        const effect = Qt.createComponent("TextShadow.qml");
+        return effect.status === Component.Ready ? effect : null;
+    }
 
     readonly property bool fullscreen: visibility === Window.FullScreen
     // Windowed, the controls dock under the picture; in
@@ -41,10 +49,13 @@ ApplicationWindow {
     readonly property bool typing: playlistLoader.item !== null && playlistLoader.item.typing
     // The menu, the sheets, and the panels load the first time they're asked
     // for, so a launch only builds what the first frame shows.
-    readonly property bool menuOpen: menuLoader.item !== null && menuLoader.item.visible
+    readonly property bool menuOpen: (menuLoader.item !== null && menuLoader.item.visible)
+                                     || (playlistLoader.item !== null && playlistLoader.item.menuOpen)
     readonly property bool sheetOpen: sheetLoader.item !== null && sheetLoader.item.visible
     readonly property bool settingsOpen: settingsLoader.item !== null && settingsLoader.item.visible
     readonly property bool goToOpen: goToLoader.item !== null && goToLoader.item.visible
+    readonly property bool sceneOpen: sceneLoader.item !== null && sceneLoader.item.visible
+    readonly property bool subtitleSearchOpen: subtitleLoader.item !== null && subtitleLoader.item.visible
 
     property bool findAfterMenu: false
     onMenuOpenChanged: {
@@ -102,8 +113,6 @@ ApplicationWindow {
             openMenu();
             break;
         case "picture-in-picture":
-            if (fullscreen)
-                toggleFullscreen();
             desktop.setPictureInPicture(!desktop.pictureInPicture,
                                         player.videoSize.height > 0 ? player.videoSize.width / player.videoSize.height : 16 / 9);
             break;
@@ -153,6 +162,20 @@ ApplicationWindow {
                 goToLoader.item.open();
             }
             break;
+        case "find-subtitle":
+            if (!player.idle) {
+                subtitleLoader.active = true;
+                subtitleLoader.item.open();
+            }
+            break;
+        case "scene-browser":
+            if (player.seekable && thumbnailer.available()) {
+                sceneLoader.active = true;
+                sceneLoader.item.open();
+            } else {
+                osd.show({ value: qsTr("Open a local video to browse scenes") });
+            }
+            break;
         }
     }
 
@@ -176,7 +199,7 @@ ApplicationWindow {
         var path = player.path;
         if (path.indexOf("://") >= 0 && !path.startsWith("file://"))
             return player.title || path;
-        return decodeURIComponent(path.substring(path.lastIndexOf("/") + 1));
+        return Format.fileName(path);
     }
 
     function signed(value, digits) {
@@ -189,7 +212,9 @@ ApplicationWindow {
     }
 
     function moment(value) {
-        return typeof value === "number" ? Format.time(value) : "…";
+        if (typeof value !== "number")
+            return "…";
+        return Format.precise(value).replace(/\.?0+$/, "");
     }
 
     function showOsd(kind) {
@@ -267,6 +292,20 @@ ApplicationWindow {
             var title = at >= 0 && at < chapters.length ? chapters[at].title : "";
             osd.show({ label: qsTr("Chapter"), value: (at + 1) + " / " + chapters.length + (title ? "  ·  " + title : "") });
             break;
+        case "bookmark-added":
+        case "bookmark-removed":
+            osd.show({ label: kind === "bookmark-added" ? qsTr("Bookmark added") : qsTr("Bookmark removed"),
+                       value: Format.precise(Number(source)) });
+            break;
+        case "bookmark":
+            osd.show({ label: qsTr("Bookmark %1").arg(source), value: Format.precise(player.position) });
+            break;
+        case "bookmark-stream":
+            osd.show({ label: qsTr("Bookmarks"), value: qsTr("Not for streams") });
+            break;
+        case "marker-none":
+            osd.show({ value: qsTr("No more bookmarks or chapters") });
+            break;
         case "subtitle-line":
             var line = player.get("sub-text") || "";
             osd.show({ icon: "subtitles", label: Format.time(player.position), value: line.replace(/\n/g, " ") });
@@ -296,7 +335,7 @@ ApplicationWindow {
             osd.show({ label: qsTr("Chapter"), value: qsTr("No more chapters") });
             break;
         case "audio-delay":
-            osd.show({ icon: "volume", label: qsTr("Audio sync"), value: qsTr("%1 s").arg(signed(player.get("audio-delay"), 1)) });
+            osd.show({ icon: "volume", label: qsTr("Audio sync"), value: qsTr("%1 s").arg(signed(player.audioDelay, 2)) });
             break;
         case "second-subtitle":
             var second = player.get("secondary-sid"), name = qsTr("Off");
@@ -340,6 +379,9 @@ ApplicationWindow {
             var clip = player.lastClip();
             osd.show({ label: qsTr("Saved"), value: clip.substring(clip.lastIndexOf("/") + 1), duration: 2500 });
             break;
+        case "clip-empty":
+            osd.show({ label: qsTr("Clip"), value: qsTr("Nothing to save yet") });
+            break;
         case "clip-none":
             var from = actions.shortcut("loop-start"), to = actions.shortcut("loop-end");
             osd.show({ label: qsTr("Clip"), duration: 4000,
@@ -353,10 +395,8 @@ ApplicationWindow {
             osd.show({ label: qsTr("Clip"), value: qsTr("Couldn't save it") });
             break;
         case "aspect":
-            var aspect = player.get("video-aspect-override");
-            osd.show({ icon: "video", label: qsTr("Aspect ratio"),
-                       value: aspect === "no" || aspect === undefined || aspect < 0 ? qsTr("Original")
-                            : ({ "1.778": "16:9", "1.333": "4:3", "2.350": "2.35:1" })[Number(aspect).toFixed(3)] || Number(aspect).toFixed(2) });
+            var aspect = Format.aspect(player.get("video-aspect-override"));
+            osd.show({ icon: "video", label: qsTr("Aspect ratio"), value: aspect === "no" ? qsTr("Original") : aspect });
             break;
         case "fill":
             osd.show({ icon: "fullscreen", label: qsTr("Fill the screen"), value: player.get("panscan") > 0 ? qsTr("On") : qsTr("Off") });
@@ -435,7 +475,9 @@ ApplicationWindow {
             sequences: win.typing ? modelData.keys.filter(function (key) { return /^(F\d+|Alt\+.+|Ctrl\+(?![ACVXYZ]$)[A-Z])$/.test(key); })
                                   : modelData.keys
             context: Qt.ApplicationShortcut
-            enabled: !win.menuOpen && !win.settingsOpen && !win.goToOpen
+            autoRepeat: !["bookmark-toggle", "undo-seek", "save-clip", "save-recent", "sub-line-loop"].includes(modelData.id)
+            enabled: !win.menuOpen && !win.settingsOpen && !win.goToOpen && !win.pickerOpen
+                     && !win.sceneOpen && !win.subtitleSearchOpen
                      && (!win.sheetOpen || modelData.id === "shortcuts" || modelData.id === "quit")
             onActivated: actions.trigger(modelData.id)
         }
@@ -579,7 +621,9 @@ ApplicationWindow {
             anchors.fill: parent
             onDropped: (drop) => {
                 if (drop.hasUrls) {
-                    player.open(drop.urls);
+                    // Drop onto the queue to add, or onto the picture to play.
+                    var queue = playlistLoader.visible && playlistLoader.contains(playlistLoader.mapFromItem(root, drop.x, drop.y));
+                    player.open(drop.urls, queue);
                     drop.accept();
                 }
             }
@@ -644,6 +688,7 @@ ApplicationWindow {
 
         Osd {
             id: osd
+            shadow: win.textShadow
             x: 18
             maxWidth: parent.width - 36
             y: win.fullscreen && topStrip.opacity > 0 ? 50 : 18
@@ -653,7 +698,10 @@ ApplicationWindow {
             active: win.infoVisible && !player.idle
             x: 18
             y: osd.y + osd.implicitHeight + Math.round(osd.size * 0.8)
-            sourceComponent: PlaybackInfo {}
+            sourceComponent: PlaybackInfo {
+                layer.effect: win.textShadow
+                layer.enabled: win.textShadow !== null
+            }
         }
 
         // Errors stay up until the next file plays or they're clicked away.
@@ -721,6 +769,30 @@ ApplicationWindow {
         }
     }
 
+    // Minimal desktops may have no portal. Load Qt's picker only on failure.
+    readonly property bool pickerOpen: localPicker.item !== null && localPicker.item.visible
+    Loader {
+        id: localPicker
+        active: false
+        source: "qrc:/LocalFilePicker.qml"
+    }
+
+    Connections {
+        target: picker
+        function onFailed(message, append, folder) {
+            const first = !localPicker.active;
+            localPicker.active = true;
+            if (!localPicker.item) {
+                player.reportError(message);
+                return;
+            }
+            if (first)
+                localPicker.item.currentFolder = folder;
+            localPicker.item.append = append;
+            localPicker.item.open();
+        }
+    }
+
     Loader {
         id: menuLoader
         active: false
@@ -737,6 +809,18 @@ ApplicationWindow {
         id: goToLoader
         active: false
         sourceComponent: GoToTime {}
+    }
+
+    Loader {
+        id: subtitleLoader
+        active: false
+        sourceComponent: SubtitleSearch {}
+    }
+
+    Loader {
+        id: sceneLoader
+        active: false
+        sourceComponent: SceneBrowser {}
     }
 
     Loader {

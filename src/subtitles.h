@@ -3,6 +3,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 
 // Subtitle files beside a video, made ready for mpv. Text subtitles are
 // decoded here, whatever their encoding, and handed over as UTF-8; SAMI files
@@ -16,6 +17,9 @@ struct Track {
 };
 
 bool isSubtitle(const QString &path);
+
+// Searchable, plain-text cues from ffmpeg's SRT output, in playback time.
+QVariantList lines(const QByteArray &srt, double delay);
 
 // The subtitle files that belong to a video: mode "exact" takes the ones
 // named like it ("Movie.srt", "Movie.ko.srt"), "fuzzy" also those whose

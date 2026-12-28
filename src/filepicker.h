@@ -17,5 +17,5 @@ public:
 
 signals:
     void openSelected(const QList<QUrl> &urls, bool append);
-    void failed(const QString &message);
+    void failed(const QString &message, bool append, const QUrl &folder);
 };

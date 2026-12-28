@@ -5,7 +5,6 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QQuickWindow>
-#include <QtGui/qguiapplication_platform.h>
 #include <cmath>
 
 #include <mpv/render_gl.h>
@@ -22,9 +21,11 @@ void *procAddress(void *, const char *name) {
 
 VideoRenderer::VideoRenderer(QQuickWindow *window, Player *player)
     : QObject(window), m_window(window), m_player(player) {
-    // mpv needs the compositor connection for VA-API's zero-copy path.
+    // Qt exposes the compositor connection for VA-API's zero-copy path from 6.5.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0) && QT_FEATURE_wayland != -1
     if (auto *wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>())
         m_waylandDisplay = wayland->display();
+#endif
 
     // All of these run on the render thread with the window's GL context
     // current. The context is made as soon as Qt has one, before the first

@@ -6,8 +6,10 @@
 #include <QSize>
 #include <QTimer>
 #include <QVariant>
+#include <memory>
 
 class ClipSaver;
+class QProcess;
 struct mpv_handle;
 struct mpv_event;
 
@@ -56,6 +58,8 @@ class Player : public QObject {
     // [{ title, time }], and the index of the one playing, or -1.
     Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)
     Q_PROPERTY(int chapter READ chapter NOTIFY chapterChanged)
+    // Bookmarks and chapters in timeline order. Chapter numbers stay mpv's.
+    Q_PROPERTY(QVariantList markers READ markers NOTIFY markersChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
@@ -67,6 +71,7 @@ public:
     ~Player() override;
 
     mpv_handle *handle() const { return m_mpv; }
+    bool mpvAtLeast(int minor) const;
 
     bool idle() const { return m_idle; }
     bool paused() const { return m_paused; }
@@ -98,15 +103,15 @@ public:
     QVariantList tracks() const { return m_tracks; }
     QVariantList chapters() const { return m_chapters; }
     int chapter() const { return m_chapter; }
+    QVariantList markers() const;
     QString error() const { return m_error; }
 
     // Paths, file URLs, or stream URLs. The first replaces what's playing and
     // the rest queue behind it; a single local file brings its folder along
     // as the playlist.
-    Q_INVOKABLE void open(const QVariantList &items);
+    // With append, queue media instead. Subtitle-only drops always join the current file.
+    Q_INVOKABLE void open(const QVariantList &items, bool append = false);
     Q_INVOKABLE void openPaths(const QStringList &items);
-    // Adds to the end of the playlist, starting playback only if idle.
-    Q_INVOKABLE void append(const QVariantList &items);
     Q_INVOKABLE bool openClipboard();
 
     // Runs an mpv command. When osd names what the command changes, osd() is
@@ -116,6 +121,8 @@ public:
     Q_INVOKABLE QVariant get(const QString &name) const;
 
     Q_INVOKABLE void playIndex(int index);
+    // Put an existing entry next in line without interrupting playback.
+    Q_INVOKABLE void playNext(int index);
     Q_INVOKABLE void removeIndex(int index);
     // Moves an entry so that it ends up at index to; what's playing plays on.
     Q_INVOKABLE void moveIndex(int from, int to);
@@ -141,13 +148,21 @@ public:
     Q_INVOKABLE void resetPicture();
     // The subtitle on screen now, to the clipboard: for looking up a word.
     Q_INVOKABLE void copySubtitle();
+    void loopSubtitle();
+    Q_INVOKABLE void loopRange(double start, double end);
+    Q_INVOKABLE void readSubtitleLines();
+    Q_INVOKABLE void cancelSubtitleRead();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void seekTo(double seconds, bool exact);
+    void setBookmarks(const QList<double> &times);
+    void toggleBookmark();
+    void stepMarker(bool forward);
+    Q_INVOKABLE void goToMarker(const QVariantMap &marker);
     // Fractions of the window the video keeps clear of, for docked controls.
     Q_INVOKABLE void setVideoMargins(double left, double top, double right, double bottom);
     Q_INVOKABLE void clearError();
 
-    void reportError(const QString &message);
+    Q_INVOKABLE void reportError(const QString &message);
     // The window's render context exists; files asked for before it now load.
     void setVideoReady();
     // Whether the last file holds its final frame instead of closing.
@@ -166,8 +181,8 @@ public:
     // A second subtitle in these language codes shows at the top, for
     // watching in two languages at once. Empty turns it off.
     void setSecondLanguage(const QStringList &codes);
-    // Saves the A-B range of a local file as a clip, in ClipSaver::folder().
-    Q_INVOKABLE void saveClip();
+    // Save the A-B range or the last 30 seconds without moving either marker.
+    Q_INVOKABLE void saveClip(bool recent = false);
     Q_INVOKABLE QString lastClip() const { return m_lastClip; }
 
     // folder: where screenshots go; subtitles: whether they're in the picture;
@@ -178,6 +193,7 @@ public:
     QStringList folderOf(const QString &path) const;
 
 signals:
+    void subtitleLinesReady(const QVariantList &lines);
     void idleChanged();
     void openingChanged();
     void pausedChanged();
@@ -202,6 +218,8 @@ signals:
     void tracksChanged();
     void chaptersChanged();
     void chapterChanged();
+    void markersChanged();
+    void bookmarksEdited(const QList<double> &times);
     void errorChanged();
     void fileLoaded();
     // A file that had been playing is gone, and where it stood; 0 once it
@@ -231,8 +249,9 @@ private:
     void sleepNow();
     void applyKeepOpen();
     QString momentName(double from, double to = -1);
-    void screenshotInSoftware(const QString &path, const QString &kind);
-    void finishScreenshot(const QString &kind, bool ok);
+    struct Screenshot;
+    void screenshotInSoftware(const std::shared_ptr<Screenshot> &result);
+    void finishScreenshot(Screenshot &shot);
     static QStringList normalize(const QVariantList &items);
 
     mpv_handle *m_mpv = nullptr;
@@ -271,12 +290,12 @@ private:
     double m_subDelay = 0;
     QString m_subtitleText;
     bool m_subtitlesShown = true;
-    // Where a line was last heard and seen, and the delay and track it was
-    // seen with. Negative when there's no mark.
+    // Where a line was last heard and seen on the marked track, and the
+    // delay when it appeared. Negative times mean there's no mark.
     double m_heardAt = -1;
     double m_seenAt = -1;
     double m_seenDelay = 0;
-    QVariant m_seenTrack;
+    int m_markedTrack = 0;
     double m_audioDelay = 0;
     double m_loopStart = -1;
     double m_loopEnd = -1;
@@ -297,8 +316,10 @@ private:
     QString m_screenshotFolder;
     bool m_screenshotSubtitles = true;
     QString m_screenshotFormat = "png";
+    QHash<quint64, std::shared_ptr<Screenshot>> m_pendingScreenshots;
     QString m_lastScreenshot;
     ClipSaver *m_clipSaver = nullptr;
+    QProcess *m_subtitleRead = nullptr;
     QString m_lastClip;
     QVariantMap m_savedPicture;
     QList<QList<QByteArray>> m_subtitleQueue;
@@ -314,6 +335,7 @@ private:
     QSize m_videoSize;
     QVariantList m_tracks;
     QVariantList m_chapters;
+    QList<double> m_bookmarks;
     int m_chapter = -1;
     QString m_error;
 };

@@ -1,7 +1,6 @@
 #!/bin/bash
-# Installs OmaPlayer on Omarchy (or any Arch system) as a regular pacman
-# package. It takes the prebuilt package from the latest release, so there's
-# nothing to compile:
+# Arch gets the prebuilt pacman package. Other Linux desktops build against
+# their own Qt and mpv and install for the current user.
 #
 #   curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 #
@@ -9,7 +8,7 @@
 #   --build   compile the latest release here instead of downloading it
 #   --git     compile the latest from main
 #
-# Run it again to update. Remove with: sudo pacman -R omaplayer
+# Run it again to update.
 set -euo pipefail
 
 repo=josephkim-arch/omaplayer
@@ -17,15 +16,38 @@ mode=prebuilt
 case ${1:-} in
 --build) mode=build ;;
 --git) mode=git ;;
+"") ;;
+*) echo "Usage: install.sh [--git | --build]" >&2; exit 1 ;;
 esac
 
 if [[ $EUID -eq 0 ]]; then
   echo "Run this as your own user; it asks for sudo when it installs." >&2
   exit 1
 fi
-if ! command -v pacman >/dev/null; then
-  echo "OmaPlayer installs as a pacman package, on Omarchy or Arch." >&2
-  exit 1
+if [[ ! -f /etc/arch-release ]] || ! command -v pacman >/dev/null; then
+  ref=heads/main
+  if [[ $mode != git ]]; then
+    latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+    tag=${latest##*/}
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Couldn't determine the latest release." >&2; exit 1; }
+    ref=tags/$tag
+  fi
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL "https://github.com/$repo/archive/refs/$ref.tar.gz" | tar -xz --strip-components=1 -C "$work"
+  cd "$work"
+  if [[ ! -x bin/install-deps ]]; then
+    echo "This release predates Linux user installs. Use --git for main." >&2
+    exit 1
+  fi
+  # When piped through bash, leave package questions on the terminal.
+  if [[ -t 1 && ! -t 0 ]]; then
+    bin/install-deps </dev/tty
+  else
+    bin/install-deps
+  fi
+  bin/install --user
+  exit 0
 fi
 
 # The other flavour, if installed, makes way for this one.
@@ -59,10 +81,12 @@ HOOK
 }
 
 done_message() {
-  install_update_hook
   echo
-  echo "OmaPlayer is installed. Find it in the app launcher (Super + Space), or run: omaplayer"
-  echo "omarchy-update keeps it up to date."
+  echo "OmaPlayer is installed. Find it in the app launcher or run omaplayer."
+  if command -v omarchy >/dev/null || command -v omarchy-update >/dev/null; then
+    install_update_hook
+    echo "omarchy-update keeps it up to date."
+  fi
 }
 
 # The prebuilt package from the newest release that has one for this machine

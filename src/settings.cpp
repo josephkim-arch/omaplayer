@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -14,6 +15,12 @@
 
 #include "actions.h"
 #include "player.h"
+
+// Only timestamps go in the store. Removing a file from Recent doesn't
+// discard its bookmarks or leave another copy of the filename behind.
+static QString bookmarkKey(const QString &path) {
+    return "bookmarks/" + QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
 
 Settings::Settings(Player *player, Actions *actions, const QString &file, QObject *parent)
     : QObject(parent),
@@ -29,7 +36,30 @@ Settings::Settings(Player *player, Actions *actions, const QString &file, QObjec
         m_values.insert(spec.key, normalize(spec, m_store->value(spec.key, spec.fallback)));
     m_session = m_values;
 
-    connect(m_player, &Player::fileLoaded, this, [this] { remember(m_player->path()); });
+    connect(m_player, &Player::fileLoaded, this, [this] {
+        const QString path = m_player->path();
+        remember(path);
+        if (!QDir::isAbsolutePath(path))
+            return;
+        QList<double> times;
+        for (const auto &value : m_store->value(bookmarkKey(path)).toStringList()) {
+            bool ok;
+            const double at = value.toDouble(&ok);
+            if (ok && at >= 0 && (times.isEmpty() || at > times.last()))
+                times.append(at);
+        }
+        m_player->setBookmarks(times);
+    });
+    connect(m_player, &Player::bookmarksEdited, this, [this](const QList<double> &times) {
+        const QString key = bookmarkKey(m_player->path());
+        QStringList values;
+        for (double at : times)
+            values.append(QString::number(at, 'f', 3));
+        if (values.isEmpty())
+            m_store->remove(key);
+        else
+            m_store->setValue(key, values);
+    });
     connect(m_player, &Player::fileLeft, this, [this](const QString &path, double position, double duration) {
         rememberDetails(path, {{"position", position}, {"duration", duration}});
         findMissing();
@@ -103,6 +133,8 @@ const QList<Settings::Spec> &Settings::specs() {
         {"subtitles/font", ""},
 
         {"interface/keymap", "omaplayer", {"omaplayer", "mpv"}},
+        {"interface/theme", "auto"},
+        {"interface/font", ""},
         {"interface/language", "omarchy", {"omarchy", "en", "ko", "ja", "zh-CN", "zh-TW"}},
         {"interface/controls", "docked", {"docked", "floating"}},
         {"interface/remaining", false},
@@ -232,11 +264,13 @@ void Settings::apply(const QString &key) {
         m_player->set("interpolation", value.toBool());
     } else if (key == "video/scale") {
         const QString scale = value.toString();
-        m_player->set("scale", scale == "fast" ? "bilinear" : scale == "sharp" ? "ewa_lanczossharp" : "spline36");
+        // Four taps fill mpv's weight texture. The six-tap spline36 can
+        // leave NaNs in its padding and turn upscaled frames black on Mesa.
+        m_player->set("scale", scale == "fast" ? "bilinear" : scale == "sharp" ? "ewa_lanczossharp" : "spline16");
     } else if (key == "video/deband")
         m_player->set("deband", value.toBool());
     else if (key == "video/deinterlace")
-        m_player->set("deinterlace", value.toBool() ? "auto" : "no");
+        m_player->set("deinterlace", value.toBool() ? (m_player->mpvAtLeast(38) ? "auto" : "yes") : "no");
     else if (key == "video/streamQuality") {
         // The tallest picture yt-dlp fetches, in VP9 or H.264 over AV1:
         // many graphics cards can't decode AV1, and software decoding drops
@@ -272,7 +306,7 @@ void Settings::apply(const QString &key) {
         const QString chosen = value.toString().trimmed();
         m_player->set("slang", chosen.isEmpty() ? languageCodes(m_language) : chosen);
         // Subtitles in the language being spoken only come up when forced.
-        m_player->set("subs-with-matching-audio", "forced");
+        m_player->set("subs-with-matching-audio", m_player->mpvAtLeast(38) ? "forced" : "no");
     } else if (key == "subtitles/encoding") {
         // Auto tells each file's encoding from its text (TextEncoding); the
         // others force one, for the rare file that's ambiguous.
@@ -288,9 +322,13 @@ void Settings::apply(const QString &key) {
         m_player->set("sub-pos", qRound(100 - value.toDouble() * 100));
     else if (key == "subtitles/font")
         m_player->set("sub-font", value.toString().isEmpty() ? QString("sans-serif") : value.toString());
-    else if (key == "subtitles/background")
-        m_player->set("sub-border-style", value.toBool() ? "background-box" : "outline-and-shadow");
-    else if (key == "subtitles/restyle")
+    else if (key == "subtitles/background") {
+        if (m_player->mpvAtLeast(39))
+            m_player->set("sub-border-style", value.toBool() ? "background-box" : "outline-and-shadow");
+        else
+            // Older mpv draws a box whenever the background isn't transparent.
+            m_player->set("sub-back-color", value.toBool() ? m_player->get("sub-border-color") : m_player->get("option-info/sub-back-color/default-value"));
+    } else if (key == "subtitles/restyle")
         // Styled (ASS) subtitles bring their own look; this puts ours on them.
         m_player->set("sub-ass-override", value.toBool() ? "force" : "scale");
     else if (key == "subtitles/second") {
@@ -472,7 +510,7 @@ void Settings::makeDefaultPlayer() {
 // What Reopen Last File opens: the newest file that isn't playing now.
 QString Settings::lastFile() const {
     for (const auto &path : m_store->value("state/recent").toStringList())
-        if (path != m_player->path() || m_player->idle())
+        if (!m_missing.contains(path) && (path != m_player->path() || m_player->idle()))
             return path;
     return {};
 }
@@ -483,6 +521,7 @@ QString Settings::lastFile() const {
 void Settings::remember(const QString &path) {
     if (path.isEmpty())
         return;
+    m_missing.remove(path);
     m_store->sync();
     QStringList paths = m_store->value("state/recent").toStringList();
     paths.removeAll(path);

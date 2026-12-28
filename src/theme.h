@@ -12,6 +12,7 @@
 // dark surface taken from the palette, so they read over any picture.
 class Theme : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
     Q_PROPERTY(bool dark READ dark NOTIFY changed)
     Q_PROPERTY(QString accent READ accent NOTIFY changed)
     Q_PROPERTY(QString accentForeground READ accentForeground NOTIFY changed)
@@ -37,6 +38,9 @@ public:
     explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {});
     ~Theme() override;
 
+    void setAppearance(const QString &palette, const QString &font);
+    Q_INVOKABLE QStringList installedThemes() const;
+    QString fontFamily() const;
     bool dark() const { return m_colors.value("mode") != "light"; }
     QString accent() const { return color("accent"); }
     QString accentForeground() const;
@@ -74,6 +78,9 @@ private:
     void refreshRounding();
 
     QString m_directory;
+    QString m_palette = "auto";
+    QString m_font;
+    const bool m_systemTheme;
     QHash<QString, QString> m_colors;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;

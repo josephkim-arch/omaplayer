@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import "Format.js" as Format
 
 // The Tab panel: what's playing and how, refreshed twice a second, set as
@@ -15,14 +14,6 @@ Item {
 
     implicitWidth: grid.implicitWidth
     implicitHeight: grid.implicitHeight
-    layer.enabled: true
-    layer.effect: MultiEffect {
-        shadowEnabled: true
-        shadowColor: info.edge
-        shadowBlur: 0.45
-        shadowOpacity: 0.95
-        shadowVerticalOffset: 1
-    }
 
     function number(value, digits) {
         return value === undefined || value === null ? "" : Number(value).toLocaleString(Qt.locale(), 'f', digits);

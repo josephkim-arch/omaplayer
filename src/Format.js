@@ -1,5 +1,10 @@
 .pragma library
 
+// Accents and capitals don't matter. Partial Hangul syllables match too.
+function plain(text) {
+    return String(text).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 // Timecodes always show hours: 00:04:07.
 function time(seconds) {
     var s = isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
@@ -9,8 +14,9 @@ function time(seconds) {
 // With milliseconds, for frame stepping.
 function precise(seconds) {
     var value = isFinite(seconds) && seconds > 0 ? seconds : 0;
-    var ms = Math.floor((value - Math.floor(value)) * 1000);
-    return time(value) + "." + (ms < 10 ? "00" : ms < 100 ? "0" : "") + ms;
+    var total = Math.round(value * 1000);
+    var ms = total % 1000;
+    return time(total / 1000) + "." + (ms < 10 ? "00" : ms < 100 ? "0" : "") + ms;
 }
 
 function pad(n) {
@@ -21,6 +27,14 @@ function fileName(path) {
     var s = String(path);
     var slash = s.lastIndexOf("/");
     return slash >= 0 && slash < s.length - 1 ? s.substring(slash + 1) : s;
+}
+
+// mpv reads the aspect override back as a number, including -2 for Original.
+function aspect(value) {
+    if (!(value > 0))
+        return "no";
+    return ({ "1.778": "16:9", "1.333": "4:3", "1.600": "16:10", "1.850": "1.85:1", "2.350": "2.35:1" })[Number(value).toFixed(3)]
+           || Number(value).toFixed(2);
 }
 
 // A track as people say it: its title, and its language in that language

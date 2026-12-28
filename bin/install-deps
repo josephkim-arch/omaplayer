@@ -1,0 +1,31 @@
+#!/bin/bash
+# Build and runtime packages for a source checkout.
+set -eu
+root=()
+if (( EUID )); then root=(sudo); fi
+
+if [[ -f /etc/arch-release ]] && command -v pacman >/dev/null; then
+  "${root[@]}" pacman -S --needed base-devel mpv ffmpeg qt6-base qt6-declarative qt6-svg qt6-wayland xdg-utils
+elif command -v apt-get >/dev/null; then
+  # Older releases bundle the SVG plugin and predate Qt Quick Effects.
+  extra=()
+  for package in qt6-svg-plugins qml6-module-qtquick-effects; do
+    if apt-cache show "$package" >/dev/null 2>&1; then extra+=("$package"); fi
+  done
+  "${root[@]}" apt-get install build-essential pkg-config libmpv-dev qt6-base-dev qt6-declarative-dev \
+    qt6-wayland libqt6svg6 qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls \
+    qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtquick-shapes \
+    qml6-module-qtquick-dialogs qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+    qml6-module-qt-labs-folderlistmodel qml6-module-qtcore ffmpeg xdg-utils "${extra[@]}"
+elif command -v zypper >/dev/null; then
+  "${root[@]}" zypper install gcc-c++ make pkg-config qt6-base-devel qt6-declarative-devel \
+    qt6-declarative-imports qt6-svg-devel qt6-wayland-integration mpv-devel ffmpeg xdg-utils
+elif command -v dnf >/dev/null; then
+  extra=()
+  command -v ffmpeg >/dev/null || extra+=(ffmpeg-free)
+  "${root[@]}" dnf install gcc-c++ make pkgconf-pkg-config qt6-qtbase-devel qt6-qtdeclarative-devel \
+    qt6-qtsvg qt6-qtwayland mpv-devel "${extra[@]}" xdg-utils
+elif ! command -v qmake6 >/dev/null || ! pkg-config --exists mpv; then
+  echo "Install a C++17 compiler, make, pkg-config, Qt 6.4+ (qmake6, Quick, SVG, D-Bus), libmpv development files and FFmpeg first." >&2
+  exit 1
+fi

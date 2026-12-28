@@ -1,0 +1,32 @@
+#!/bin/bash
+# End-to-end check for a running decoder with a black or corrupted picture.
+# Needs Xvfb, xauth, Mesa software GL and FFmpeg.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work" TMPDIR="$work" XDG_RUNTIME_DIR="$work"
+unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME HYPRLAND_INSTANCE_SIGNATURE
+export QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 LIBGL_ALWAYS_SOFTWARE=1
+export OMAPLAYER_MPV_OPTIONS="ao=null"
+
+# Upscale a known color. Sample inside the picture, clear of labels and controls.
+ffmpeg -v error -f lavfi -i color=c=0xde7040:s=640x360:r=24:d=10 -c:v ffv1 "$work/test.mkv"
+for run in 1 2 3; do
+    # Also exercise the menu's first-use compilation on older Qt releases.
+    export OMAPLAYER_DO="playlist@700,info@950"
+    if (( run == 3 )); then OMAPLAYER_DO="menu@900"; fi
+    export OMAPLAYER_GRAB="$work/frame-$run.png:2200"
+    if ! timeout 15 xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- \
+        "$root/build/omaplayer" "$work/test.mkv" > "$work/player.log" 2>&1 ||
+        grep -Eq 'qrc:/.*(Error|unavailable|not installed|ReferenceError|TypeError)' "$work/player.log"; then
+        cat "$work/player.log" >&2
+        exit 1
+    fi
+    read -r r g b < <(ffmpeg -v error -i "$work/frame-$run.png" -vf 'crop=280:180:250:230,scale=1:1:flags=area' \
+        -pix_fmt rgb24 -f rawvideo - | od -An -tu1)
+    echo "Frame $run, RGB $r $g $b (expected 222 112 64)"
+    if (( r < 210 || r > 234 || g < 100 || g > 124 || b < 52 || b > 76 )); then
+        exit 1
+    fi
+done

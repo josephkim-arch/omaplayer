@@ -32,7 +32,10 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         // The wheel scrolls when there's more than fits; presses go through.
         interactive: contentHeight > height
-        acceptedButtons: Qt.NoButton
+        Component.onCompleted: {
+            if ("acceptedButtons" in this)
+                acceptedButtons = Qt.NoButton;
+        }
 
         ColumnLayout {
             id: page
@@ -113,7 +116,6 @@ Rectangle {
                 columns: idle.columns
                 columnSpacing: 20
                 rowSpacing: 4
-                uniformCellWidths: true
 
                 Repeater {
                     model: idle.recent

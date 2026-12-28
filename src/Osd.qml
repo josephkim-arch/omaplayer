@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 
 // Corner messages the way Windows players draw them: one bold line on the
 // picture, top left, in the accent, outlined and shadowed so it reads over
@@ -12,6 +11,7 @@ Item {
     // What the message is about ("volume", "file", …), so a newer one of
     // another kind isn't replaced by the hover message.
     property string kind
+    property Component shadow
     readonly property bool showing: line.opacity > 0
     property string label
     property string value
@@ -45,15 +45,8 @@ Item {
         height: row.height
         opacity: 0
         visible: opacity > 0
-        layer.enabled: visible
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            shadowColor: osd.edge
-            shadowBlur: 0.45
-            shadowOpacity: 0.95
-            shadowHorizontalOffset: 0
-            shadowVerticalOffset: 1
-        }
+        layer.enabled: visible && osd.shadow !== null
+        layer.effect: osd.shadow
 
         Behavior on opacity {
             NumberAnimation { duration: 140 }

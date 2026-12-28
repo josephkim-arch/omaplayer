@@ -154,7 +154,7 @@ Item {
                 id: title
                 text: row.entry.label || ""
                 color: row.ink
-                font.pixelSize: 12
+                font.pixelSize: 13
             }
             Label {
                 anchors.baseline: title.baseline
@@ -179,8 +179,8 @@ Item {
             visible: (row.entry.description || "") !== ""
             width: parent.width
             text: row.entry.description || ""
-            color: Qt.rgba(row.ink.r, row.ink.g, row.ink.b, 0.6)
-            font.pixelSize: 11
+            color: Qt.rgba(row.ink.r, row.ink.g, row.ink.b, 0.72)
+            font.pixelSize: 12
             wrapMode: Text.WordWrap
         }
 

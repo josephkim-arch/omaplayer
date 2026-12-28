@@ -136,7 +136,6 @@ Item {
                       : Format.time(player.position)
                 color: player.idle ? theme.stageMuted : theme.stageForeground
                 font.pixelSize: 13
-                font.features: { "tnum": 1 }
 
                 MouseArea {
                     anchors.fill: parent
@@ -150,7 +149,6 @@ Item {
                 text: " / " + Format.time(player.duration)
                 color: theme.stageMuted
                 font.pixelSize: 13
-                font.features: { "tnum": 1 }
             }
         }
 
@@ -210,7 +208,6 @@ Item {
             text: Math.round(player.volume)
             color: theme.stageMuted
             font.pixelSize: 12
-            font.features: { "tnum": 1 }
         }
         BarButton {
             visible: !bar.stepAside.playlist

@@ -33,6 +33,7 @@ Rectangle {
         color: field.ink
         selectionColor: theme.accent
         selectedTextColor: theme.accentForeground
+        font.family: theme.fontFamily
         font.pixelSize: 11
         clip: true
         text: field.value

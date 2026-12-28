@@ -69,11 +69,14 @@ void registerPortalFilterTypes() {
 }
 
 PortalFileFilter mediaFilter() {
-    PortalFilterRules rules{{1, QStringLiteral("video/*")}, {1, QStringLiteral("audio/*")}};
+    // Plasma treats wildcard MIME types as literal names and ignores the globs.
+    PortalFilterRules rules;
     const char *extensions[] = {"mkv", "mp4", "m4v", "webm", "mov", "avi", "wmv", "flv", "ts", "m2ts", "mpg",
                                 "mpeg", "ogv", "3gp", "mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "wma"};
-    for (const char *extension : extensions)
+    for (const char *extension : extensions) {
         rules.append({0, QStringLiteral("*.%1").arg(QLatin1String(extension))});
+        rules.append({0, QStringLiteral("*.%1").arg(QLatin1String(extension)).toUpper()});
+    }
     return {QCoreApplication::translate("PortalFilePicker", "Video and audio"), rules};
 }
 
@@ -112,8 +115,8 @@ void PortalFilePicker::openMedia(bool append) {
     options.insert(QStringLiteral("current_folder"), portalPathBytes(openFolder()));
     options.insert(QStringLiteral("filters"), QVariant::fromValue(mediaFilters()));
     options.insert(QStringLiteral("current_filter"), QVariant::fromValue(mediaFilter()));
-    requestFile(append ? tr("Add to Playlist") : tr("Open Media"), options);
     m_append = append;
+    requestFile(append ? tr("Add to Playlist") : tr("Open Media"), options);
 }
 
 bool PortalFilePicker::connectToRequestPath(const QString &path) {
@@ -133,6 +136,10 @@ void PortalFilePicker::closePendingRequest() {
     request.asyncCall(QStringLiteral("Close"));
 }
 
+void PortalFilePicker::fallback(const QString &message) {
+    emit failed(message, m_append, QUrl::fromLocalFile(openFolder()));
+}
+
 void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
     // A request whose Response never arrives (the portal crashed or was
     // killed with the dialog up) must not wedge every later dialog behind
@@ -148,7 +155,7 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
                           QStringLiteral("org.freedesktop.portal.FileChooser"),
                           bus);
     if (!portal.isValid()) {
-        emit failed(tr("The desktop portal's file chooser isn't available."));
+        fallback(tr("The desktop portal's file chooser isn't available."));
         return;
     }
 
@@ -165,7 +172,7 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
     m_pending = true;
     if (!connectToRequestPath(predictedPath)) {
         clearPending();
-        emit failed(tr("Couldn't listen for the file chooser's answer."));
+        fallback(tr("Couldn't listen for the file chooser's answer."));
         return;
     }
 
@@ -187,7 +194,7 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
 
         if (reply.isError()) {
             clearPending();
-            emit failed(tr("The file chooser failed: %1").arg(reply.error().message()));
+            fallback(tr("The file chooser failed: %1").arg(reply.error().message()));
             return;
         }
 
@@ -201,7 +208,7 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
                 this, SLOT(handleResponse(uint,QVariantMap)));
             if (!connectToRequestPath(actualPath)) {
                 clearPending();
-                emit failed(tr("Couldn't listen for the file chooser's answer."));
+                fallback(tr("Couldn't listen for the file chooser's answer."));
             }
         }
     });

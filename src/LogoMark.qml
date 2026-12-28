@@ -21,7 +21,10 @@ Rectangle {
 
     Shape {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
+        Component.onCompleted: {
+            if ("preferredRendererType" in this)
+                preferredRendererType = Shape.CurveRenderer;
+        }
 
         ShapePath {
             fillColor: mark.ink

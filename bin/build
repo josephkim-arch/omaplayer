@@ -6,6 +6,6 @@ mkdir -p "$ROOT/build"
 cd "$ROOT/build"
 
 qmake6 "$ROOT/omaplayer.pro"
-make -j"$(nproc)"
+make -j"${JOBS:-$(nproc)}"
 
 echo "Built $ROOT/build/omaplayer"

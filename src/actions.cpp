@@ -68,6 +68,7 @@ const QList<Actions::Spec> &Actions::specs() {
         {"loop-end", "playback", QT_TRANSLATE_NOOP("Actions", "A-B Repeat: Set End"), {"]"}, {}, K::Player, {}, {}, false},
         {"loop-clear", "playback", QT_TRANSLATE_NOOP("Actions", "A-B Repeat: Off"), {"\\"}, {"L"}, K::Player, {}, {}, false},
         {"save-clip", "playback", QT_TRANSLATE_NOOP("Actions", "A-B Repeat: Save as a Clip"), {"Ctrl+S"}, {}, K::Player, {}, {}, false},
+        {"save-recent", "playback", QT_TRANSLATE_NOOP("Actions", "Save Last 30 Seconds"), {"Ctrl+Shift+S"}, {"Ctrl+Shift+S"}, K::Player, {}, {}, false},
         {"sleep-timer", "playback", QT_TRANSLATE_NOOP("Actions", "Change Sleep Timer"), {"Ctrl+T"}, {"Ctrl+T"}, K::Player, {}, {}, false},
 
         {"seek-back", "seek", QT_TRANSLATE_NOOP("Actions", "Back %1 Seconds"), {"Left"}, {"Left"}, K::Mpv, {"seek", "-step"}, "position"},
@@ -82,15 +83,22 @@ const QList<Actions::Spec> &Actions::specs() {
         {"seek-middle", "seek", QT_TRANSLATE_NOOP("Actions", "To the Middle"), {"Ctrl+Backspace"}, {}, K::Mpv, {"seek", "50", "absolute-percent"}, "position", false},
         {"seek-near-end", "seek", QT_TRANSLATE_NOOP("Actions", "To 30 Seconds Before the End"), {"Shift+Backspace"}, {}, K::Mpv, {"seek", "-30", "absolute"}, "position", false},
         {"go-to-time", "seek", QT_TRANSLATE_NOOP("Actions", "Go to Time…"), {"G", "Ctrl+G"}, {}, K::Window, {}, {}, false},
+        {"scene-browser", "seek", QT_TRANSLATE_NOOP("Actions", "Browse Scenes…"), {"Shift+Z"}, {}, K::Window, {}, {}, false},
+        {"undo-seek", "seek", QT_TRANSLATE_NOOP("Actions", "Undo Seek"), {"Alt+Left"}, {"Shift+Backspace"}, K::Mpv, {"revert-seek"}, "position", false},
         {"chapter-previous", "seek", QT_TRANSLATE_NOOP("Actions", "Previous Chapter"), {"Ctrl+PgUp"}, {"PgDown"}, K::Mpv, {"add", "chapter", "-1"}, "chapter", false},
         {"chapter-next", "seek", QT_TRANSLATE_NOOP("Actions", "Next Chapter"), {"Ctrl+PgDown"}, {"PgUp"}, K::Mpv, {"add", "chapter", "1"}, "chapter", false},
+        {"bookmark-toggle", "seek", QT_TRANSLATE_NOOP("Actions", "Add / Remove Bookmark"), {"B"}, {"B"}, K::Player, {}, {}, false},
+        {"marker-previous", "seek", QT_TRANSLATE_NOOP("Actions", "Previous Bookmark or Chapter"), {"Shift+PgUp"}, {"Shift+PgUp"}, K::Player, {}, {}, false},
+        {"marker-next", "seek", QT_TRANSLATE_NOOP("Actions", "Next Bookmark or Chapter"), {"Shift+PgDown"}, {"Shift+PgDown"}, K::Player, {}, {}, false},
 
         {"next-subtitle", "subtitles", QT_TRANSLATE_NOOP("Actions", "Next Subtitle Track"), {"L"}, {"J"}, K::Mpv, {"cycle", "sub"}, "subtitle"},
         {"toggle-subtitles", "subtitles", QT_TRANSLATE_NOOP("Actions", "Show / Hide Subtitles"), {"Alt+H"}, {"V"}, K::Mpv, {"cycle", "sub-visibility"}, "sub-visibility"},
         {"next-second-subtitle", "subtitles", QT_TRANSLATE_NOOP("Actions", "Next Second Subtitle"), {}, {}, K::Mpv, {"cycle", "secondary-sid"}, "second-subtitle", false},
+        {"find-subtitle", "subtitles", QT_TRANSLATE_NOOP("Actions", "Find in Subtitles…"), {"Alt+E"}, {"Alt+E"}, K::Window, {}, {}, false},
         {"sub-line-previous", "subtitles", QT_TRANSLATE_NOOP("Actions", "Previous Subtitle Line"), {"Home"}, {"Ctrl+Left"}, K::Mpv, {"sub-seek", "-1"}, "subtitle-line", false},
         {"sub-line-next", "subtitles", QT_TRANSLATE_NOOP("Actions", "Next Subtitle Line"), {"End"}, {"Ctrl+Right"}, K::Mpv, {"sub-seek", "1"}, "subtitle-line", false},
         {"sub-line-replay", "subtitles", QT_TRANSLATE_NOOP("Actions", "Replay This Subtitle Line"), {"Ctrl+Home"}, {}, K::Mpv, {"sub-seek", "0"}, "subtitle-line", false},
+        {"sub-line-loop", "subtitles", QT_TRANSLATE_NOOP("Actions", "Loop This Subtitle Line"), {"Ins"}, {"Ins"}, K::Player, {}, {}, false},
         {"copy-subtitle", "subtitles", QT_TRANSLATE_NOOP("Actions", "Copy This Subtitle Line"), {}, {}, K::Player, {}, {}, false},
         {"sub-earlier", "subtitles", QT_TRANSLATE_NOOP("Actions", "Subtitles 0.5 s Earlier"), {","}, {"Z"}, K::Mpv, {"add", "sub-delay", "-0.5"}, "sub-delay"},
         {"sub-later", "subtitles", QT_TRANSLATE_NOOP("Actions", "Subtitles 0.5 s Later"), {"."}, {"Shift+Z"}, K::Mpv, {"add", "sub-delay", "0.5"}, "sub-delay"},
@@ -193,9 +201,16 @@ void Actions::setOverrides(const QHash<QString, QStringList> &overrides) {
 QStringList Actions::keys(const QString &id) const {
     if (m_overrides.contains(id))
         return m_overrides.value(id);
-    for (const auto &spec : specs())
-        if (spec.id == id)
-            return keysFor(spec, m_keymap);
+    for (const auto &spec : specs()) {
+        if (spec.id != id)
+            continue;
+        // A saved binding wins over a new default or a change of layout.
+        QStringList keys = keysFor(spec, m_keymap);
+        for (const auto &custom : m_overrides)
+            for (const auto &key : custom)
+                keys.removeAll(key);
+        return keys;
+    }
     return {};
 }
 
@@ -297,8 +312,14 @@ void Actions::trigger(const QString &id) {
                 m_player->setLoopPoint(id == "loop-start" ? "a" : id == "loop-end" ? "b" : "clear");
             else if (id == "sleep-timer")
                 m_player->cycleSleepTimer();
-            else if (id == "save-clip")
-                m_player->saveClip();
+            else if (id == "bookmark-toggle")
+                m_player->toggleBookmark();
+            else if (id == "marker-previous" || id == "marker-next")
+                m_player->stepMarker(id == "marker-next");
+            else if (id == "save-clip" || id == "save-recent")
+                m_player->saveClip(id == "save-recent");
+            else if (id == "sub-line-loop")
+                m_player->loopSubtitle();
             else if (id == "sub-heard" || id == "sub-seen")
                 m_player->markSubtitle(id == "sub-heard");
             else if (id == "screenshot" || id == "copy-frame")

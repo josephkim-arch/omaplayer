@@ -12,7 +12,8 @@ Menu {
     readonly property real widestRow: {
         var widest = 0;
         for (var i = 0; i < count; ++i) {
-            var row = itemAt(i);
+            // Qt 6.4's QML compiler otherwise reads the returned pointer as a value.
+            const row = itemAt(i) as Item;
             if (row)
                 widest = Math.max(widest, row.implicitWidth);
         }

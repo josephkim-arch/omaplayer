@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <clocale>
+#include <cstdio>
 #include <unistd.h>
 
 #include "actions.h"
@@ -33,6 +34,10 @@
 Q_LOGGING_CATEGORY(lcTiming, "omaplayer.timing", QtWarningMsg)
 
 int main(int argc, char *argv[]) {
+    if (argc == 2 && qstrcmp(argv[1], "--version") == 0) {
+        std::puts("OmaPlayer " OMAPLAYER_VERSION);
+        return 0;
+    }
     qCInfo(lcTiming, "main at %lld", QDateTime::currentMSecsSinceEpoch());
 
     // libmpv draws with OpenGL, straight into the window, so Qt Quick has to
@@ -104,13 +109,13 @@ int main(int argc, char *argv[]) {
     // Preferences go to mpv before the first file opens. Volume and mute
     // carry over between runs; positions are per file and kept by mpv.
     Settings settings(&player, &actions);
-    // The language picked in settings, if any, wins over Omarchy's.
-    auto followLanguage = [&] {
+    auto followInterface = [&] {
+        theme.setAppearance(settings.value("interface/theme").toString(), settings.value("interface/font").toString());
         const QString chosen = settings.value("interface/language").toString();
         translator.setOverride(chosen == "omarchy" ? QString() : chosen);
     };
-    followLanguage();
-    QObject::connect(&settings, &Settings::changed, &translator, followLanguage);
+    followInterface();
+    QObject::connect(&settings, &Settings::changed, &app, followInterface);
     settings.setSystemLanguage(translator.language());
     settings.applyAll();
     QObject::connect(&translator, &Translator::changed, &settings,
@@ -128,12 +133,8 @@ int main(int argc, char *argv[]) {
         QVariantList items;
         for (const auto &url : urls)
             items.append(url);
-        if (append)
-            player.append(items);
-        else
-            player.open(items);
+        player.open(items, append);
     });
-    QObject::connect(&picker, &FilePicker::failed, &player, &Player::reportError);
 
     Thumbnailer thumbnailer(&player);
     Music music(&player);
@@ -158,6 +159,7 @@ int main(int argc, char *argv[]) {
     auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window)
         return 1;
+    desktop.setWindow(window);
     new VideoRenderer(window, &player);
 
     // Media keys, headphone buttons, playerctl, and the bar's media widget.
@@ -197,9 +199,8 @@ int main(int argc, char *argv[]) {
 
     player.openPaths(items);
 
-    // While a video plays (a song's cover isn't one), the window wears Omarchy's "noidle" tag, so the
-    // screen stays on. (libmpv leaves keeping the screen awake to whoever
-    // owns the window.)
+    // Keep the screen on for a playing video, including one with no sound.
+    // A song's cover isn't a video.
     auto keepAwake = [&] {
         desktop.setAwake(settings.value("video/keepAwake").toBool() && !player.idle() && !player.paused()
                          && player.videoSize().width() > 0 && !music.active());

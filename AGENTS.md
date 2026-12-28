@@ -1,9 +1,8 @@
 # OmaPlayer
 
-An Omarchy-native media player: C++ and Qt Quick around libmpv, built with
-qmake6 into one binary, following the Omarchy theme and language live, and
-installed as an Arch package. It's for every Omarchy user, so nothing may
-assume one machine's monitors, GPU, theme, or files.
+OmaPlayer is a Linux media player built with C++, Qt Quick and libmpv in a
+single binary. It follows Omarchy's theme and language live where available.
+Keep it usable across desktops, monitors, GPUs, themes and file types.
 
 ## The four rules
 
@@ -13,8 +12,9 @@ Check every feature against these.
    docked bar, the Tab info panel, wheel-for-volume, and click-to-pause are
    what Windows media player veterans already expect.
 2. **The theme is the skin.** No colour is ever hard-coded in the interface.
-   Everything comes from `Theme` (the current Omarchy `colors.toml`), and
-   corners follow Hyprland's rounding. No yellow, no brand colours.
+   Everything comes from `Theme`, including desktop defaults and the user's
+   chosen palette. Corners follow Hyprland's rounding where available.
+   No yellow, no brand colours.
 3. **Never slower than mpv.** We add a face, not a layer. Anything that costs
    frames is opt-in, and startup is measured (see below).
 4. **Video first.** No splash and no nags. Controls step aside in fullscreen.
@@ -55,7 +55,7 @@ src/desktop.{h,cpp}      the window on Hyprland: picture in picture, the noidle 
 src/Main.qml             the window: layout, shortcuts, mouse, OSD wording
 src/*.qml                one component per file (ControlBar, SeekBar, Osd, IdleScreen,
                          PlaylistPanel, MusicView, PlaybackInfo, MasterMenu, ShortcutSheet, SettingsPage,
-                         GoToTime, Buffering, RecentFile, Card…)
+                         GoToTime, SceneBrowser, SubtitleSearch, Buffering, RecentFile, Card…)
 src/resources.qrc        every QML file, icon, and catalog, compiled in
 tests/                   Qt Test suite, offscreen
 pkgbuild/                PKGBUILD, .desktop, icon
@@ -86,6 +86,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
   the preferred language selected. The detector's tests are the spec: add a
   row to `encodingsAreDetected` for any file that ever decodes wrong.
   `OMAPLAYER_DEBUG_ENCODING=1` prints every candidate's score.
+- **Subtitle search.** Only opening the search runs ffmpeg to extract the
+  selected local text track. Sidecars use the decoded copy. Timing includes
+  the user's subtitle delay once. Looping a line uses the existing A-B loop.
 - **Subtitle sync by ear.** `Player::markSubtitle` keeps where a line was heard
   and where it was seen; the second of the two sets `sub-delay` to the gap.
   Marks over 30 s apart, or from another track or file, don't pair.
@@ -109,8 +112,8 @@ pkgbuild/                PKGBUILD, .desktop, icon
   dragging is off meanwhile, and `Main.qml` leaves plain keys to the box.
 - **Screen awake.** While a video plays, `Desktop::setAwake` tags the window
   `noidle` through hyprctl, which Omarchy's Hyprland rules turn into an idle
-  inhibitor. libmpv leaves this to the app, and D-Bus inhibits may be ignored
-  by hypridle.
+  inhibitor. GNOME uses SessionManager directly to pass the app ID. Other
+  desktops use the portal. Close the request on pause or quit.
 - **Picture in picture.** `Desktop::setPictureInPicture` does what Omarchy's
   own pop-out (Super+O) does to the window (float, size, move, pin, `pop`
   tag), to a corner sized by `Desktop::cornerFor`. Hyprland's Lua dispatchers
@@ -126,7 +129,8 @@ pkgbuild/                PKGBUILD, .desktop, icon
 - **Screenshots.** Through libmpv, mpv can't read back a hardware-decoded
   frame, so with hwdec active `Player::screenshot` opens the same moment in a
   short-lived software-only mpv on a thread and takes the picture there.
-- **Clips.** `Player::saveClip` hands the A-B range to `ClipSaver`, which runs
+- **Clips.** `Player::saveClip` hands the A-B range or the last 30 seconds
+  to `ClipSaver`, which runs
   ffmpeg with `-c copy` into a hidden file and renames it when it's whole. The
   source's container is kept, or mkv when that fails. A copy starts on a
   keyframe: MP4 and MOV hide the lead-in, others show it. MPEG streams have
@@ -144,7 +148,8 @@ pkgbuild/                PKGBUILD, .desktop, icon
   pointer is on the timeline: software decoding, keyframes only, shrunk in the
   filter chain, on niced threads so playback comes first. Only the newest
   moment is asked for, pictures are cached by timeline slot, and the mpv goes
-  20 s after the last request. Local files only.
+  20 s after the last request. Scene browsing uses the same worker for exact
+  samples one at a time. Local files only.
   mpv's screenshot conversion cuts HDR off at 100 nits, so for PQ and HLG files
   (known from the first picture) the filter chain tone maps the shrunk picture
   itself; if that fails, the file's pictures stay plain.
@@ -154,7 +159,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
 
 ## Design language
 
-- Everything is set in the Omarchy font (`monospace`).
+- The interface uses Inter, Adwaita Sans or the system sans-serif by default on
+  every desktop. Settings › Appearance overrides the interface font and theme
+  for this player only. Subtitle fonts are independent.
 - Stage colours (`theme.stage*`) for anything on or beside the picture: the bar,
   OSD, info panel, playlist, and idle screen. They're always the palette's darkest
   surface, even in light themes. Menus, sheets, and settings follow the theme
@@ -175,10 +182,9 @@ pkgbuild/                PKGBUILD, .desktop, icon
   the bar gets a place in it. Play, the clock, fullscreen, and the menu stay.
 - The timeline marks A-B repeat with brackets, like the keys that set it, and
   shows read-ahead only for streams.
-- The settings page copies OmaControl's layout: header strip with changed count
-  and Undo all, a sidebar with search and section headers, framed cards, and a
-  keycap footer. Colours are alphas over `theme.foreground` (0.04 sidebar,
-  0.03 cards, 0.10 dividers, 0.07 chrome, 0.6 muted).
+- Settings follows Omarchy Control with a search header, change count and Undo
+  all, a grouped sidebar, framed cards on `theme.surface`, and a keycap footer.
+  Search moves to the sidebar in narrow windows.
 - Accent sparingly: progress, the playing row, toggles that are on, selection.
 
 ## Loop

@@ -51,7 +51,7 @@ Mpris::Mpris(Player *player, QObject *parent, const QString &service) : QObject(
     onPlayer(&Player::titleChanged, kPlayer, {"Metadata"});
     onPlayer(&Player::pathChanged, kPlayer, {"Metadata"});
     onPlayer(&Player::durationChanged, kPlayer, {"Metadata"});
-    onPlayer(&Player::playlistChanged, kPlayer, {"Metadata", "CanGoNext", "CanGoPrevious"});
+    onPlayer(&Player::playlistChanged, kPlayer, {"Metadata", "CanPlay", "CanGoNext", "CanGoPrevious"});
     onPlayer(&Player::volumeChanged, kPlayer, {"Volume"});
     onPlayer(&Player::mutedChanged, kPlayer, {"Volume"});
     onPlayer(&Player::speedChanged, kPlayer, {"Rate"});
@@ -184,7 +184,7 @@ bool MprisPlayer::canGoPrevious() const {
 }
 
 bool MprisPlayer::canPlay() const {
-    return !player()->idle();
+    return !player()->idle() || player()->playlistCount() > 0;
 }
 
 bool MprisPlayer::canPause() const {
@@ -209,8 +209,7 @@ void MprisPlayer::Pause() {
 }
 
 void MprisPlayer::PlayPause() {
-    if (!player()->idle())
-        player()->togglePause();
+    player()->togglePause();
 }
 
 void MprisPlayer::Stop() {
@@ -218,7 +217,7 @@ void MprisPlayer::Stop() {
 }
 
 void MprisPlayer::Play() {
-    if (!player()->idle() && player()->paused())
+    if (player()->idle() || player()->paused())
         player()->togglePause();
 }
 

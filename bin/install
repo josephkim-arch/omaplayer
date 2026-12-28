@@ -2,6 +2,34 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+if [ "${1:-}" != --user ] && [ -f /etc/arch-release ] && command -v makepkg >/dev/null; then
+    cd "$ROOT/pkgbuild"
+    exec makepkg -fsi "$@"
+fi
+
+# A source install needs no package manager or root privileges.
+case "${1:-}" in
+    ''|--user) ;;
+    *) echo "Usage: bin/install [--user]" >&2; exit 1 ;;
+esac
 "$ROOT/bin/build"
-cd "$ROOT/pkgbuild"
-exec makepkg -fsi "$@"
+bin="$HOME/.local/bin/omaplayer"
+share="${XDG_DATA_HOME:-$HOME/.local/share}"
+desktop="$share/applications/omaplayer.desktop"
+install -Dm755 "$ROOT/build/omaplayer" "$bin"
+install -Dm644 "$ROOT/pkgbuild/omaplayer.svg" "$share/icons/hicolor/scalable/apps/omaplayer.svg"
+
+# Launchers need an absolute path if ~/.local/bin isn't on the desktop's PATH.
+# Escape the Exec argument, then escape backslashes for the desktop file.
+exe=$(printf '%s' "$bin" | sed 's/["$`\\]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
+mkdir -p "$share/applications"
+while IFS= read -r line; do
+    case "$line" in
+        Exec=*) printf 'Exec="%s" %%U\n' "$exe" ;;
+        *) printf '%s\n' "$line" ;;
+    esac
+done < "$ROOT/pkgbuild/omaplayer.desktop" > "$desktop"
+if command -v update-desktop-database >/dev/null; then
+    update-desktop-database "$share/applications"
+fi
+echo "Installed $bin and the OmaPlayer launcher."

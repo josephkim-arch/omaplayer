@@ -22,7 +22,7 @@ Rectangle {
 
     FontMetrics {
         id: lyricLine
-        font.family: "monospace"
+        font.family: theme.fontFamily
         font.pixelSize: view.lineSize
         font.bold: true
     }
@@ -63,7 +63,10 @@ Rectangle {
                 anchors.fill: parent
                 source: music.cover
                 asynchronous: true
-                retainWhileLoading: true
+                Component.onCompleted: {
+                    if ("retainWhileLoading" in cover)
+                        cover.retainWhileLoading = true;
+                }
                 cache: false
                 smooth: true
                 mipmap: true

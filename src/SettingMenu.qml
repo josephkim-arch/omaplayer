@@ -24,7 +24,7 @@ Rectangle {
     }
 
     implicitWidth: 300
-    implicitHeight: 24
+    implicitHeight: 28
     color: hover.hovered ? Qt.rgba(ink.r, ink.g, ink.b, 0.05) : "transparent"
     radius: Math.max(6, theme.radius)
     border.width: 1
@@ -38,7 +38,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         text: picker.options.length > 0 ? picker.options[picker.current].label : ""
         color: picker.ink
-        font.pixelSize: 11
+        font.pixelSize: 13
         elide: Text.ElideRight
     }
     Label {
@@ -66,6 +66,16 @@ Rectangle {
         width: Math.max(picker.width, 340)
         margins: 8
         padding: 4
+        focus: true
+        onOpened: {
+            list.currentIndex = picker.current;
+            list.positionViewAtIndex(picker.current, ListView.Contain);
+        }
+
+        function choose(index) {
+            picker.picked(String(picker.options[index].value));
+            close();
+        }
 
         background: Card {
             stage: false
@@ -73,10 +83,14 @@ Rectangle {
 
         contentItem: ListView {
             id: list
+            focus: true
             implicitHeight: Math.min(contentHeight, 300)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: picker.options
+            ScrollBar.vertical: ScrollBar {}
+            Keys.onReturnPressed: menu.choose(currentIndex)
+            Keys.onEnterPressed: menu.choose(currentIndex)
 
             delegate: Rectangle {
                 id: option
@@ -87,7 +101,8 @@ Rectangle {
                 width: list.width
                 height: 30
                 radius: Math.min(4, theme.radius)
-                color: optionHover.hovered ? Qt.rgba(picker.ink.r, picker.ink.g, picker.ink.b, 0.07) : "transparent"
+                color: optionHover.hovered || ListView.isCurrentItem
+                       ? Qt.rgba(picker.ink.r, picker.ink.g, picker.ink.b, 0.07) : "transparent"
 
                 Label {
                     anchors.left: parent.left
@@ -97,7 +112,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     text: option.modelData.label
                     color: option.index === picker.current ? theme.accent : picker.ink
-                    font.pixelSize: 11
+                    font.family: option.modelData.family || theme.fontFamily
+                    font.pixelSize: 13
                     font.bold: option.index === picker.current
                     elide: Text.ElideRight
                 }
@@ -106,10 +122,7 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                 }
                 TapHandler {
-                    onTapped: {
-                        picker.picked(String(option.modelData.value));
-                        menu.close();
-                    }
+                    onTapped: menu.choose(option.index)
                 }
             }
         }

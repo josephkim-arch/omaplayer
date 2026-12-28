@@ -21,11 +21,24 @@ Translator::Translator(const QString &languageFile, const QString &catalogDirect
     reload();
 }
 
-// One registry code on the first line; anything else, or no file, is English.
+// Pick the first desktop language with a catalog. The two Chinese catalogs
+// correspond to writing systems, including outside mainland China and Taiwan.
+QString Translator::systemLanguage(const QStringList &uiLanguages) {
+    for (const QString &tag : uiLanguages) {
+        const QString base = tag.section('-', 0, 0);
+        if (base == "en" || base == "ko" || base == "ja")
+            return base;
+        if (base == "zh")
+            return QLocale(tag).script() == QLocale::TraditionalHanScript ? "zh-TW" : "zh-CN";
+    }
+    return "en";
+}
+
+// One Omarchy registry code on the first line.
 QString Translator::readLanguage(const QString &path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
-        return "en";
+        return systemLanguage(QLocale::system().uiLanguages());
     const QString code = QString::fromUtf8(file.readLine()).trimmed();
     static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
     return valid.match(code).hasMatch() ? code : "en";

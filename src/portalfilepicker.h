@@ -21,6 +21,7 @@ private slots:
 
 private:
     void requestFile(const QString &title, QVariantMap options);
+    void fallback(const QString &message);
     bool connectToRequestPath(const QString &path);
     void clearPending();
     // Best-effort Close of the pending portal request, if there is one.

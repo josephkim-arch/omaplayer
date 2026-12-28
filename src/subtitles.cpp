@@ -49,6 +49,30 @@ QString cachePath(const QString &directory, const QString &path, const QString &
 }
 }
 
+QVariantList Subtitles::lines(const QByteArray &srt, double delay) {
+    static const QRegularExpression stamp(
+        R"(^(\d+):(\d\d):(\d\d),(\d\d\d) --> (\d+):(\d\d):(\d\d),(\d\d\d).*$)");
+    static const QRegularExpression tags(R"(<\/?(?:[bius]|font\b[^>]*)>|\{\\[^}]*\}|\x{2060})",
+                                         QRegularExpression::CaseInsensitiveOption);
+    QVariantList result;
+    const auto blocks = QString::fromUtf8(srt).remove('\r').split("\n\n", Qt::SkipEmptyParts);
+    for (const QString &block : blocks) {
+        // ffmpeg numbers each cue, then emits the time range on its own line.
+        const auto match = stamp.match(block.section('\n', 1, 1));
+        if (!match.hasMatch())
+            continue;
+        auto seconds = [&](int i) {
+            return 3600.0 * match.captured(i).toInt() + 60 * match.captured(i+1).toInt()
+                   + match.captured(i+2).toInt() + match.captured(i+3).toInt() / 1000.0 + delay;
+        };
+        const double start = qMax(0.0, seconds(1)), end = seconds(5);
+        const QString text = block.section('\n', 2).remove(tags).simplified();
+        if (end > start && !text.isEmpty())
+            result.append(QVariantMap{{"start", start}, {"end", end}, {"text", text}});
+    }
+    return result;
+}
+
 bool Subtitles::isSubtitle(const QString &path) {
     const QString suffix = QFileInfo(path).suffix().toLower();
     return textFormats().contains(suffix) || imageFormats().contains(suffix) || isSami(suffix);

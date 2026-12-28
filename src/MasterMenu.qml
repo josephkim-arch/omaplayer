@@ -17,8 +17,6 @@ SubMenu {
                                      "next-subtitle", "sub-line-previous", "sub-earlier", "sub-up",
                                      "screenshot", "aspect", "picture-reset",
                                      "volume-up", "next-audio", "normalize"]
-    // The aspect chosen from the menu ("no" is the file's own).
-    property string aspect: "no"
     function tracks(type) {
         return player.tracks.filter(function (track) { return track.type === type; }).map(function (track) {
             return { id: track.id, label: Format.trackLabel(track, qsTr("Track %1").arg(track.id)) };
@@ -96,19 +94,25 @@ SubMenu {
                 onObjectRemoved: (index, object) => group.removeMenu(object)
             }
 
-            // After Previous and Next Chapter, all of them by name.
+            // The file's chapters and your bookmarks, in the order you reach them.
             Instantiator {
                 model: group.modelData.id === "seek" ? [1] : []
                 delegate: SubMenu {
                     id: chapterMenu
-                    title: qsTr("Chapters")
-                    enabled: player.chapters.length > 0
+                    readonly property var markers: player.markers
+                    property int currentMarker: -1
+                    title: markers.length === player.chapters.length ? qsTr("Chapters")
+                           : player.chapters.length ? qsTr("Chapters and Bookmarks") : qsTr("Bookmarks")
+                    enabled: markers.length > 0
 
                     // A long list opens on the chapter that's playing. From
                     // the keyboard the first row is highlighted by now; that
                     // moves there too.
                     function showCurrent() {
-                        var at = Math.max(0, player.chapter);
+                        currentMarker = -1;
+                        for (var i = 0; i < markers.length && markers[i].time <= player.position + 0.05; ++i)
+                            currentMarker = i;
+                        var at = Math.max(0, currentMarker);
                         if (currentIndex === 0)
                             currentIndex = at;
                         contentItem.positionViewAtIndex(at, ListView.Center);
@@ -116,15 +120,16 @@ SubMenu {
                     onAboutToShow: Qt.callLater(showCurrent)
 
                     Instantiator {
-                        model: player.chapters
+                        model: chapterMenu.markers
                         delegate: MenuEntry {
                             required property var modelData
                             required property int index
                             tickable: true
-                            ticked: index === player.chapter
-                            text: modelData.title || qsTr("Chapter %1").arg(index + 1)
-                            keyLabel: Format.time(modelData.time)
-                            onTriggered: player.command(["set", "chapter", index], "chapter")
+                            ticked: index === chapterMenu.currentMarker
+                            text: modelData.bookmark ? qsTr("Bookmark %1").arg(modelData.bookmark)
+                                                     : modelData.title || qsTr("Chapter %1").arg(modelData.chapter + 1)
+                            keyLabel: modelData.bookmark ? Format.precise(modelData.time) : Format.time(modelData.time)
+                            onTriggered: player.goToMarker(modelData)
                         }
                         onObjectAdded: (index, object) => chapterMenu.insertItem(index, object)
                         onObjectRemoved: (index, object) => chapterMenu.removeItem(object)
@@ -163,18 +168,17 @@ SubMenu {
                     id: aspectMenu
                     title: qsTr("Aspect Ratio")
                     enabled: !player.idle
+                    property string aspect
+                    onAboutToShow: aspect = Format.aspect(player.get("video-aspect-override"))
                     Instantiator {
                         model: [{ value: "no", label: qsTr("Original") }, { value: "16:9", label: "16:9" }, { value: "4:3", label: "4:3" },
                                 { value: "16:10", label: "16:10" }, { value: "1.85:1", label: "1.85:1" }, { value: "2.35:1", label: "2.35:1" }]
                         delegate: MenuEntry {
                             required property var modelData
                             tickable: true
-                            ticked: master.aspect === modelData.value
+                            ticked: aspectMenu.aspect === modelData.value
                             text: modelData.label
-                            onTriggered: {
-                                master.aspect = modelData.value;
-                                player.command(["set", "video-aspect-override", modelData.value], "aspect");
-                            }
+                            onTriggered: player.command(["set", "video-aspect-override", modelData.value], "aspect")
                         }
                         onObjectAdded: (index, object) => aspectMenu.insertItem(index, object)
                         onObjectRemoved: (index, object) => aspectMenu.removeItem(object)
