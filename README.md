@@ -1,20 +1,17 @@
 <div align="center">
 
-<img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/pkgbuild/omaplayer.svg" width="56" alt="">
+# <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@main/pkgbuild/omaplayer.svg" width="36" align="absmiddle" alt=""> OmaPlayer
 
-# OmaPlayer
-
-**Born on Omarchy. Now for every Linux distro.**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@v1.5.0/docs/hero-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@v1.5.0/docs/hero-light.svg">
-  <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@v1.5.0/docs/hero-light.svg" width="600" alt="Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Linux: OmaPlayer.">
-</picture>
+<a href="docs/hero.webp">
+  <picture>
+    <source media="(max-width: 679px), (min-width: 768px) and (max-width: 959px)" srcset="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@a1b6c33fd6306faff34d8f1c598e9d02f35e3d0b/docs/hero-mobile.webp">
+    <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@a1b6c33fd6306faff34d8f1c598e9d02f35e3d0b/docs/hero.webp" width="100%" alt="Born on Omarchy. Now for every Linux distro. Best player on Windows: PotPlayer. Opinion? Yes. Debatable? No. Best player on Linux: OmaPlayer.">
+  </picture>
+</a>
 
 <p>
   <strong>965 KiB</strong> Arch package (x86-64) ·
-  <a href="#tested-across-linux"><strong>9 Linux environments</strong></a> · No failed or skipped tests
+  All 122 tests passed in <a href="#tested-across-linux"><strong>9 Linux environments</strong></a>
 </p>
 
 </div>
