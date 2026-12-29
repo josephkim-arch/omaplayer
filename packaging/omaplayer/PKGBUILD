@@ -1,6 +1,6 @@
 # Maintainer: Joseph <263787421+josephkim-arch@users.noreply.github.com>
 pkgname=omaplayer
-pkgver=1.6.0
+pkgver=1.6.1
 pkgrel=1
 pkgdesc='Omarchy-native media player built on mpv'
 arch=('x86_64' 'aarch64')
@@ -12,7 +12,7 @@ optdepends=('yt-dlp: play stream URLs'
             'noto-fonts: Arabic, Ethiopic, Hebrew, Indic and Thai scripts in menus and subtitles'
             'noto-fonts-cjk: Chinese, Japanese, and Korean file names and subtitles')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('f5880620ada076a14d7d2189b897c41a651d78c3ed206e94a1e60eba101d03a0')
+sha256sums=('adc94c9ec4bcdbeddc0c41a70965f3deceed3679c6cc302490145f48de400d5a')
 
 build() {
   cd "$pkgname-$pkgver"
