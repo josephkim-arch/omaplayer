@@ -178,7 +178,9 @@ QVariant Settings::normalize(const Spec &spec, const QVariant &value) {
         return ok ? qBound(spec.minimum, number, spec.maximum) : spec.fallback;
     }
     default: {
-        const QString text = value.toString().trimmed();
+        QString text = value.toString().trimmed();
+        if (spec.key == "interface/language" && !spec.choices.contains(text))
+            text = Translator::catalogCode(text);
         if (!spec.choices.isEmpty() && !spec.choices.contains(text))
             return spec.fallback;
         return text;

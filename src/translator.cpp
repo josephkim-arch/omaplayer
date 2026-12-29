@@ -21,40 +21,44 @@ static const struct {
     {"apc", "شامي", "Arabic (Levantine)", "ar-LB"},
     {"apd", "عربي سوداني", "Arabic (Sudanese)", "ar-SD"},
     {"bn", "বাংলা", "Bengali"},
-    {"bho", "भोजपुरी", "Bhojpuri", "hi-IN"},
-    {"yue", "粵語", "Cantonese", "zh-HK"},
+    {"bg", "Български", "Bulgarian"},
     {"zh-CN", "简体中文", "Chinese (Simplified)"},
     {"zh-TW", "繁體中文", "Chinese (Traditional)"},
+    {"cs", "Čeština", "Czech"},
+    {"da", "Dansk", "Danish"},
+    {"nl", "Nederlands", "Dutch"},
+    {"fi", "Suomi", "Finnish"},
     {"fr", "Français", "French"},
     {"de", "Deutsch", "German"},
-    {"gu", "ગુજરાતી", "Gujarati"},
+    {"el", "Ελληνικά", "Greek"},
     {"ha", "Hausa", "Hausa"},
     {"he", "עברית", "Hebrew"},
     {"hi", "हिन्दी", "Hindi"},
+    {"hu", "Magyar", "Hungarian"},
     {"id", "Bahasa Indonesia", "Indonesian"},
     {"it", "Italiano", "Italian"},
     {"ja", "日本語", "Japanese"},
     {"jv", "Basa Jawa", "Javanese"},
-    {"cjy", "晋语", "Jin Chinese", "zh-CN"},
-    {"kn", "ಕನ್ನಡ", "Kannada"},
     {"ko", "한국어", "Korean"},
-    {"mr", "मराठी", "Marathi"},
-    {"nan", "閩南語", "Min Nan Chinese", "zh-TW"},
     {"pcm", "Naijá", "Nigerian Pidgin", "en-NG"},
     {"fa", "فارسی", "Persian"},
+    {"pl", "Polski", "Polish"},
     {"pt", "Português", "Portuguese"},
     {"pnb", "پنجابی", "Punjabi (Western)", "pa-Arab-PK"},
+    {"ro", "Română", "Romanian"},
     {"ru", "Русский", "Russian"},
+    {"sk", "Slovenčina", "Slovak"},
     {"es", "Español", "Spanish"},
     {"sw", "Kiswahili", "Swahili"},
+    {"sv", "Svenska", "Swedish"},
     {"tl", "Tagalog", "Tagalog", "fil-PH"},
     {"ta", "தமிழ்", "Tamil"},
     {"te", "తెలుగు", "Telugu"},
     {"th", "ไทย", "Thai"},
     {"tr", "Türkçe", "Turkish"},
+    {"uk", "Українська", "Ukrainian"},
     {"ur", "اردو", "Urdu"},
     {"vi", "Tiếng Việt", "Vietnamese"},
-    {"wuu", "吴语", "Wu Chinese", "zh-CN"},
     {"yo", "Yorùbá", "Yoruba"},
 };
 
@@ -84,15 +88,19 @@ Translator::Translator(const QString &languageFile, const QString &catalogDirect
     reload();
 }
 
-// Desktop tags sometimes name the same written language differently.
-static QString catalogCode(const QString &tag) {
+// Match the writing system of desktop tags and choices saved by 1.6.0.
+// Media tracks still use their original language codes.
+QString Translator::catalogCode(const QString &tag) {
     const QString base = tag.section('-', 0, 0).toLower();
     if (base == "fil" || base == "tgl")
         return "tl";
     if (base == "pa" && QLocale(tag).script() == QLocale::ArabicScript)
         return "pnb";
-    if (base == "zh" || base == "cmn")
+    if (base == "zh" || base == "cmn" || base == "yue" || base == "nan" || base == "wuu" || base == "cjy") {
+        if (tag.size() == base.size() && (base == "yue" || base == "nan"))
+            return "zh-TW";
         return QLocale("zh" + tag.mid(base.size())).script() == QLocale::TraditionalHanScript ? "zh-TW" : "zh-CN";
+    }
     return base;
 }
 
@@ -101,7 +109,9 @@ QString Translator::languageName(const QString &code) const {
     for (const auto &catalog : catalogs)
         if (catalog.code == base || catalog.code == code)
             return catalog.name;
-    return {};
+    // Subtitle tags without a Qt locale or an interface catalog.
+    static const QHash<QString, QString> tracks{{"cjy", "晋语"}, {"nan", "閩南語"}, {"wuu", "吴语"}};
+    return tracks.value(base);
 }
 
 QString Translator::systemLanguage(const QStringList &uiLanguages) {
@@ -121,7 +131,10 @@ QString Translator::readLanguage(const QString &path) {
         return systemLanguage(QLocale::system().uiLanguages());
     const QString code = QString::fromUtf8(file.readLine()).trimmed();
     static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
-    return valid.match(code).hasMatch() ? code : "en";
+    if (!valid.match(code).hasMatch())
+        return "en";
+    const auto catalog = catalogCode(code);
+    return catalog.startsWith("zh-") && !code.startsWith("zh-") ? catalog : code;
 }
 
 // CLDR cardinal plural categories for whole counts, for Omarchy's languages

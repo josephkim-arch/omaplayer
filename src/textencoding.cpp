@@ -16,6 +16,7 @@ QString TextEncoding::legacyCodepage(const QString &language) {
         {"ru", "cp1251"}, {"uk", "cp1251"}, {"bg", "cp1251"}, {"sr", "cp1251"},
         {"pl", "cp1250"}, {"cs", "cp1250"}, {"sk", "cp1250"}, {"hr", "cp1250"}, {"sl", "cp1250"},
         {"ro", "cp1250"}, {"hu", "cp1250"}, {"el", "cp1253"}, {"tr", "cp1254"}, {"he", "cp1255"},
+        {"da", "cp1252"}, {"fi", "cp1252"}, {"nl", "cp1252"}, {"sv", "cp1252"},
         {"ar", "cp1256"}, {"fa", "cp1256"}, {"ur", "cp1256"}, {"pnb", "cp1256"},
         {"arz", "cp1256"}, {"apc", "cp1256"}, {"apd", "cp1256"}, {"lt", "cp1257"}, {"lv", "cp1257"},
         {"et", "cp1257"}, {"vi", "cp1258"}, {"th", "cp874"},
@@ -213,7 +214,7 @@ struct Candidate {
     double score = -10;
 };
 
-double score(const QString &text, const QString &codepage, int invalid) {
+double score(const QString &text, const QString &codepage, int invalid, bool matchesTag) {
     double total = 0;
     int considered = 0, asciiLetters = 0, accented = 0, mixed = 0, pairs = 0;
     Script previous = Script::None;
@@ -278,9 +279,9 @@ double score(const QString &text, const QString &codepage, int invalid) {
     if (considered == 0)
         return 1;
     double result = total / considered;
-    // Accented letters season real Latin-script text; when they're most of
-    // the letters, it's another script read with a Latin codepage.
-    if (accented > 0 && accented > asciiLetters * 0.4)
+    // Heavy accents usually mean another script read as Latin. A short
+    // tagged line like "Ő az!" can legitimately have this many accents.
+    if (accented > asciiLetters * 0.4 && (!matchesTag || asciiLetters == 0))
         result *= 0.3;
     // A text that's nearly all ASCII letters is Latin script; a stray letter
     // of another alphabet in it is a wrong guess at an accented letter.
@@ -358,7 +359,8 @@ QString TextEncoding::fromCodepage(const QByteArray &bytes, const QString &codep
     return codepage == "cp1255" || codepage == "cp1258" ? text.normalized(QString::NormalizationForm_C) : text;
 }
 
-TextEncoding::Result TextEncoding::decode(const QByteArray &bytes, const QString &forced, const QString &language) {
+TextEncoding::Result TextEncoding::decode(const QByteArray &bytes, const QString &forced, const QString &language,
+                                          const QString &fileLanguage) {
     if (bytes.startsWith("\xEF\xBB\xBF"))
         return {QString::fromUtf8(bytes.mid(3)), "utf-8"};
     if (bytes.startsWith("\xFF\xFE"))
@@ -380,8 +382,14 @@ TextEncoding::Result TextEncoding::decode(const QByteArray &bytes, const QString
     // result reads like its language. Use a whole line for the sample.
     const qsizetype end = bytes.size() > 65536 ? bytes.indexOf('\n', 65536) : -1;
     const QByteArray sample = end < 0 ? bytes : bytes.left(end + 1);
-    const QString preferred = legacyCodepage(language);
+    const QString hint = fileLanguage.isEmpty() ? language : fileLanguage;
+    const QString preferred = legacyCodepage(hint);
     QStringList tried = candidates();
+    // A language tag identifies a script, not necessarily a Windows codepage.
+    if (hint.section('-', 0, 0) == "uk")
+        tried.replace(tried.indexOf("koi8-r"), "koi8-u");
+    if (preferred == "cp1250")
+        tried.append("iso-8859-2");
     // These codepages can make almost any byte sequence look plausible.
     if (preferred == "cp874" || preferred == "cp1258")
         tried.prepend(preferred);
@@ -389,7 +397,14 @@ TextEncoding::Result TextEncoding::decode(const QByteArray &bytes, const QString
     for (const auto &codepage : tried) {
         int invalid = 0;
         const QString text = fromCodepage(sample, codepage, &invalid);
-        double value = score(text, codepage, invalid);
+        // Short Cyrillic lines can look just as plausible in Greek or Hebrew.
+        // Give a clean decode in the file's stated language more weight.
+        const bool sameScript = codepage == preferred || (preferred == "cp1251" && codepage.startsWith("koi8-"))
+                             || (preferred == "cp1250" && codepage == "iso-8859-2");
+        const bool matchesTag = !fileLanguage.isEmpty() && sameScript && !invalid;
+        double value = score(text, codepage, invalid, matchesTag);
+        if (matchesTag)
+            value += 0.4;
         if (codepage == preferred)
             value += 0.04;
         // OMAPLAYER_DEBUG_ENCODING=1 shows every candidate's score.

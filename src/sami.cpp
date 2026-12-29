@@ -104,11 +104,11 @@ QString languageFromClass(const QString &name) {
 }
 
 QList<Sami::Track> Sami::convert(const QString &path, const QString &forced, const QString &language,
-                                 const QString &directory) {
+                                 const QString &directory, const QString &fileLanguage) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return {};
-    const QString text = TextEncoding::decode(file.readAll(), forced, language).text;
+    const QString text = TextEncoding::decode(file.readAll(), forced, language, fileLanguage).text;
 
     // Language classes from the style sheet: .KRCC { Name:한국어; lang:ko-KR; }
     QStringList order;

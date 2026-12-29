@@ -7,7 +7,8 @@ function plain(text) {
         .replace(/[\u0300-\u036f\u200c\u200d\u2060]/g, "")
         .replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]/g, "")
         .replace(/[\u0640\u064b-\u065f\u0670]/g, "")
-        .replace(/ı/g, "i").replace(/đ/g, "d");
+        .replace(/ı/g, "i").replace(/đ/g, "d").replace(/ł/g, "l")
+        .replace(/ø/g, "o").replace(/æ/g, "ae").replace(/ς/g, "σ");
 }
 
 // Keep a time range, filename or shortcut together inside a right-to-left

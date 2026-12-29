@@ -21,6 +21,7 @@ struct Track {
 // Writes one SRT per language class into directory and returns them in the
 // order the file lists them. Classes with no text are left out.
 // forced and language are as for TextEncoding::decode.
-QList<Track> convert(const QString &path, const QString &forced, const QString &language, const QString &directory);
+QList<Track> convert(const QString &path, const QString &forced, const QString &language, const QString &directory,
+                     const QString &fileLanguage = {});
 
 }

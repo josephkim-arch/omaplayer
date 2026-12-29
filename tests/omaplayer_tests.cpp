@@ -165,7 +165,7 @@ private slots:
         QCOMPARE(Translator::systemLanguage({"zh-Hans"}), QString("zh-CN"));
         QCOMPARE(Translator::systemLanguage({"zh-Hant"}), QString("zh-TW"));
         QCOMPARE(Translator::systemLanguage({"zh-HK"}), QString("zh-TW"));
-        QCOMPARE(Translator::systemLanguage({"fi-FI", "ar-EG", "en"}), QString("ar"));
+        QCOMPARE(Translator::systemLanguage({"mr-IN", "ar-EG", "en"}), QString("ar"));
         QCOMPARE(Translator::systemLanguage({"he-IL"}), QString("he"));
         QCOMPARE(Translator::systemLanguage({"tr-TR"}), QString("tr"));
         QCOMPARE(Translator::systemLanguage({"ur-Arab-PK"}), QString("ur"));
@@ -173,8 +173,12 @@ private slots:
         QCOMPARE(Translator::systemLanguage({"fil-PH"}), QString("tl"));
         QCOMPARE(Translator::systemLanguage({"pa_Arab_PK"}), QString("pnb"));
         QCOMPARE(Translator::systemLanguage({"pa-IN", "ta-IN"}), QString("ta"));
-        QCOMPARE(Translator::systemLanguage({"yue-Hant-HK"}), QString("yue"));
-        QCOMPARE(Translator::systemLanguage({"fi-FI"}), QString("en"));
+        QCOMPARE(Translator::systemLanguage({"yue-Hant-HK"}), QString("zh-TW"));
+        QCOMPARE(Translator::systemLanguage({"yue_Hans_CN"}), QString("zh-CN"));
+        QCOMPARE(Translator::systemLanguage({"cmn-Hant"}), QString("zh-TW"));
+        QCOMPARE(Translator::systemLanguage({"fi-FI"}), QString("fi"));
+        QCOMPARE(Translator::systemLanguage({"kn-IN", "hi-IN"}), QString("hi"));
+        QCOMPARE(Translator::systemLanguage({"gu-IN"}), QString("en"));
 
         QTemporaryDir dir;
         Translator translator(dir.path() + "/language", dir.path());
@@ -185,6 +189,32 @@ private slots:
         QCOMPARE(translator.language(), QString("ja"));
         translator.setOverride({});
         QCOMPARE(translator.language(), desktop);
+    }
+
+    void retiredInterfaceLanguagesKeepSubtitleTags()
+    {
+        QTemporaryDir dir;
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        const auto languages = Translator::supportedLanguages();
+        for (const char *code : {"bg", "cs", "da", "nl", "fi", "el", "hu", "pl", "ro", "sk", "sv", "uk",
+                                 "zh-CN", "zh-TW", "hi", "bn", "ta", "te", "ur", "pnb"})
+            QVERIFY2(languages.contains(code), code);
+        const QMap<QString, QString> replacements{
+            {"yue", "zh-TW"}, {"nan", "zh-TW"}, {"wuu", "zh-CN"}, {"cjy", "zh-CN"},
+            {"bho", "omarchy"}, {"gu", "omarchy"}, {"kn", "omarchy"}, {"mr", "omarchy"}};
+        for (auto it = replacements.cbegin(); it != replacements.cend(); ++it) {
+            const auto code = it.key();
+            QVERIFY(!languages.contains(code));
+            QVERIFY(!QFile::exists(":/i18n/" + code + ".json"));
+            const auto ini = dir.filePath(code + ".ini");
+            write(ini, ("[interface]\nlanguage=" + code + "\n[subtitles]\nlanguage=" + code + "\n").toUtf8());
+            Settings settings(&player, &actions, ini);
+            QCOMPARE(settings.value("interface/language").toString(), it.value());
+            QCOMPARE(settings.value("subtitles/language").toString(), code);
+            QCOMPARE(Subtitles::languageTag(code), code);
+            QCOMPARE(Settings::languageCodes(code).section(',', 0, 0), code);
+        }
     }
 
     void translatorFollowsTheLanguageFile()
@@ -202,6 +232,8 @@ private slots:
         QCOMPARE(translator.language(), QString("en"));
         translator.setOverride({});
         QCOMPARE(translator.language(), QString("pt-BR"));
+        write(dir.path() + "/language", "yue\n");
+        QCOMPARE(Translator::readLanguage(dir.path() + "/language"), QString("zh-TW"));
     }
 
     void translatorPicksPluralForms()
@@ -221,6 +253,12 @@ private slots:
         QCOMPARE(Translator::pluralCategory("pt-PT", 0), QString("other"));
         QCOMPARE(Translator::pluralCategory("tl", 4), QString("other"));
         QCOMPARE(Translator::pluralCategory("gu", 0), QString("one"));
+        QCOMPARE(Translator::pluralCategory("pl", 22), QString("few"));
+        QCOMPARE(Translator::pluralCategory("pl", 12), QString("many"));
+        QCOMPARE(Translator::pluralCategory("uk", 21), QString("one"));
+        QCOMPARE(Translator::pluralCategory("cs", 4), QString("few"));
+        QCOMPARE(Translator::pluralCategory("sk", 5), QString("other"));
+        QCOMPARE(Translator::pluralCategory("ro", 0), QString("few"));
 
         QTemporaryDir dir;
         write(dir.path() + "/language", "ru\n");
@@ -250,6 +288,11 @@ private slots:
         // English uses the source strings except for plurals. Compare the full catalogs.
         const auto keys = catalog("ko").keys();
         QVERIFY(!keys.isEmpty());
+        QStringList files;
+        for (const auto &code : Translator::supportedLanguages())
+            files.append(code + ".json");
+        files.sort();
+        QCOMPARE(QDir(":/i18n").entryList({"*.json"}, QDir::Files, QDir::Name), files);
         for (const auto &code : Translator::supportedLanguages()) {
             const auto strings = catalog(code);
             QVERIFY2(!strings.isEmpty(), qPrintable(code));
@@ -508,11 +551,27 @@ private slots:
         QTemporaryDir dir;
         const QString base = dir.filePath("Film.01.");
         const QString header = "1\n00:00:00,000 --> 00:00:10,000\n";
-        for (const auto &[tag, codepage, line] : QList<std::tuple<QString, QString, QString>>{
-                 {"THA.sdh", "cp874", "พบกันเวลา 10:30 น."},
-                 {"vi-VN", "cp1258", "Đường phố đã lên đèn, mời bạn trở về."},
-                 {"heb", "cp1255", "שָׁלוֹם עוֹלָם"},
-                 {"tr.forced", "cp1254", "Işıklar söndüğünde görüşürüz."}}) {
+        const QList<std::tuple<QString, QString, QString>> samples{
+            {"THA.sdh", "cp874", "พบกันเวลา 10:30 น."},
+            {"vi-VN", "cp1258", "Đường phố đã lên đèn, mời bạn trở về."},
+            {"heb", "cp1255", "שָׁלוֹם עוֹלָם"},
+            {"tr.forced", "cp1254", "Işıklar söndüğünde görüşürüz."},
+            {"bul", "cp1251", "Бързо, ще изпуснем началото!"},
+            {"ukr.sdh", "cp1251", "Як справи?"},
+            {"uk", "koi8-u", "Ти приїдеш до Києва?"},
+            {"rus", "koi8-r", "Привет! Как дела?"},
+            {"pol", "cp1250", "Cześć!"},
+            {"pl", "iso-8859-2", "Zażółć gęślą jaźń"},
+            {"cze", "cp1250", "To je úžasné!"},
+            {"slo", "cp1250", "Mám ťa rád."},
+            {"hun", "cp1250", "Ő az!"},
+            {"rum", "cp1250", "Grăbeşte-te!"},
+            {"gre", "cp1253", "Πάμε!"},
+            {"dut", "cp1252", "Dat is één ding."},
+            {"swe", "cp1252", "Vi möts på söndag."},
+            {"dan", "cp1252", "Skal vi mødes i København?"},
+            {"fin", "cp1252", "Nähdäänkö myöhemmin?"}};
+        for (const auto &[tag, codepage, line] : samples) {
             const auto path = base + tag + ".srt";
             write(path, encode(header + line + "\n", codepage));
             const auto tracks = Subtitles::prepare(path, {}, "en", dir.path());
@@ -524,7 +583,7 @@ private slots:
         }
         write(base + "hi.srt", (header + "फ़िल्म\n").toUtf8());
         write(base + "something.else.srt", "unrelated");
-        QCOMPARE(Subtitles::besides(base + "mkv", "exact").size(), 5);
+        QCOMPARE(Subtitles::besides(base + "mkv", "exact").size(), samples.size() + 1);
         QCOMPARE(Subtitles::prepare(base + "hi.srt", {}, "en", dir.path()).first().language, QString("hi"));
 
         // Changing the hint must not reuse the first guess for an untagged file.
@@ -584,6 +643,9 @@ private slots:
         QTest::newRow("polish") << "cp1250" << "Cześć! Właśnie wróciłem do domu.\nJak się masz?" << "en";
         QTest::newRow("turkish") << "cp1254" << "Merhaba! Nasılsın?\nBugün hava çok güzel, değil mi?" << "tr";
         QTest::newRow("czech") << "cp1250" << "Děkuji, mám se dobře. Příště přijdu." << "cs";
+        QTest::newRow("bulgarian") << "cp1251" << "Филмът започва тази вечер в 10:30." << "bg";
+        QTest::newRow("ukrainian") << "cp1251" << "Показ фільму розпочнеться о 10:30." << "uk";
+        QTest::newRow("hungarian") << "cp1250" << "Köszönöm, gyönyörű az idő!" << "hu";
 
         // Typical lines, short ones included, still with no language hint
         // except for the Latin-script codepages that share most letters.
@@ -1846,6 +1908,12 @@ private slots:
         QCOMPARE(key("می‌روم"), key("میروم"));
         QCOMPARE(key("Đường"), key("duong"));
         QCOMPARE(key("IŞIK"), key("ışık"));
+        QCOMPARE(key("Łódź"), key("lodz"));
+        QCOMPARE(key("København"), key("kobenhavn"));
+        QCOMPARE(key("blåbær"), key("blabaer"));
+        QCOMPARE(key("ΚΟΣΜΟΣ"), key("κόσμος"));
+        QCOMPARE(key("Příště"), key("priste"));
+        QCOMPARE(key("Întâlnire"), key("intalnire"));
         QCOMPARE(key("Àwòrán"), key("aworan"));
         QVERIFY(key("किताब") != key("कतब"));
         QVERIFY(key("บ้าน") != key("บาน"));

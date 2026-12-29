@@ -158,11 +158,10 @@ QList<Subtitles::Track> Subtitles::prepare(const QString &path, const QString &f
     const int field = stem.count('.') >= 2 && hasLanguageAndFlag(stem) ? -2 : -1;
     const QString tag = stem.contains('.') ? stem.section('.', field, field) : QString();
     const QString tagged = languageTag(tag);
-    const QString hint = tagged.isEmpty() ? language : tagged;
 
     if (isSami(suffix)) {
         QList<Track> tracks;
-        for (const auto &track : Sami::convert(path, forced, hint, cacheDirectory))
+        for (const auto &track : Sami::convert(path, forced, language, cacheDirectory, tagged))
             tracks.append({track.path, track.name, track.language.isEmpty() ? tagged : track.language});
         return tracks;
     }
@@ -175,7 +174,7 @@ QList<Subtitles::Track> Subtitles::prepare(const QString &path, const QString &f
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return {};
-    const auto decoded = TextEncoding::decode(file.readAll(), forced, hint);
+    const auto decoded = TextEncoding::decode(file.readAll(), forced, language, tagged);
     const QString text = keepKoreanWords(decoded.text, suffix == "ass" || suffix == "ssa");
     if (decoded.encoding == "utf-8" && text == decoded.text)
         return {{path, title, tagged}};

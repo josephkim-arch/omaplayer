@@ -27,7 +27,7 @@
 curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 ```
 
-**1.20 MiB** Arch package (x86-64) · **144 tests passed** on Omarchy · [Tests across Linux](#tested-across-linux)
+**148 tests passed** on Omarchy · [Tests across Linux](#tested-across-linux)
 
 - On **Omarchy, Arch and CachyOS**, the installer downloads a [pacman package](https://github.com/josephkim-arch/omaplayer/releases/latest) for x86-64 or ARM64.
 - On **Ubuntu, Debian, Fedora and openSUSE**, it builds OmaPlayer with your system’s Qt and mpv.
@@ -62,7 +62,7 @@ Click to pause, double-click for fullscreen, scroll for volume and right-click f
 - **Subtitles** load automatically, even in older encodings. Files such as `Movie.ar.srt` and `Movie.pt-BR.sdh.srt` follow your language preferences. Search dialogue with `Alt+E` or show two languages at once.
 - **Music** shows album art and synced lyrics from a matching `.lrc` file.
 - **Settings → Appearance** lets you follow your desktop theme or pick a theme and font.
-- **Settings → Language** follows your desktop or lets you choose from 42 options. The interface switches immediately, including right-to-left layouts.
+- **Settings → Language** follows your desktop or lets you choose from 46 options. The interface switches immediately, including right-to-left layouts.
 
 <p align="center">
   <a href="docs/screenshots/playback.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/playback.webp" width="100%" alt="OmaPlayer playing DHH on the Lex Fridman Podcast with docked controls"></a>
@@ -104,7 +104,7 @@ Rebind keys or switch to the mpv layout in **Settings → Keyboard**.
   <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/distros.webp" width="540" alt="Omarchy, Arch Linux, CachyOS, Ubuntu, Fedora, Debian and openSUSE">
 </p>
 
-**All 144 tests passed on Omarchy** for 1.6.0. We also checked subtitle playback and search in all 42 language options.
+**All 148 tests passed on Omarchy** for 1.6.1. We also checked subtitle playback and search in all 46 language options.
 
 For 1.5.0, **122 tests passed in each of nine x86-64 environments**, using each distro's Qt and mpv packages on a shared kernel.
 

@@ -16,8 +16,9 @@ struct Result {
 };
 
 // forced: an iconv codepage name to use as is, or empty to detect.
-// language: the file's language tag or, without one, the user's language.
-Result decode(const QByteArray &bytes, const QString &forced = {}, const QString &language = {});
+// The file's own tag is a stronger hint than the user's interface language.
+Result decode(const QByteArray &bytes, const QString &forced = {}, const QString &language = {},
+              const QString &fileLanguage = {});
 
 QString legacyCodepage(const QString &language);
 

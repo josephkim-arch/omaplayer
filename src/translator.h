@@ -34,6 +34,7 @@ public:
                       int n = -1) const override;
 
     static QString readLanguage(const QString &path);
+    static QString catalogCode(const QString &tag);
     static QString systemLanguage(const QStringList &uiLanguages);
     static QString pluralCategory(const QString &language, long long count);
     static QLocale formatLocale(const QString &language);
