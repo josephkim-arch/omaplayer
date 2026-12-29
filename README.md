@@ -27,7 +27,7 @@
 curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 ```
 
-**965 KiB** Arch package (x86-64) · All 122 tests passed in [**9 Linux environments**](#tested-across-linux)
+**1.20 MiB** Arch package (x86-64) · **144 tests passed** on Omarchy · [Tests across Linux](#tested-across-linux)
 
 - On **Omarchy, Arch and CachyOS**, the installer downloads a [pacman package](https://github.com/josephkim-arch/omaplayer/releases/latest) for x86-64 or ARM64.
 - On **Ubuntu, Debian, Fedora and openSUSE**, it builds OmaPlayer with your system’s Qt and mpv.
@@ -104,7 +104,9 @@ Rebind keys or switch to the mpv layout in **Settings → Keyboard**.
   <img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@1a9c156e69d8c51a225929356e4bb847f5b6d64f/docs/distros.webp" width="540" alt="Omarchy, Arch Linux, CachyOS, Ubuntu, Fedora, Debian and openSUSE">
 </p>
 
-**122 tests passed in each of nine x86-64 environments**, using each distro's Qt and mpv packages on a shared kernel.
+**All 144 tests passed on Omarchy** for 1.6.0. We also checked subtitle playback and search in all 42 language options.
+
+For 1.5.0, **122 tests passed in each of nine x86-64 environments**, using each distro's Qt and mpv packages on a shared kernel.
 
 Omarchy 4.6.3 · Arch Linux · CachyOS · Ubuntu 24.04 and 26.04 · Debian 12 and 13 · Fedora 44 · openSUSE Tumbleweed
 
