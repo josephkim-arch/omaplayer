@@ -6,6 +6,7 @@
 #include <QLocale>
 #include <QTimer>
 #include <QTranslator>
+#include <QVariantList>
 
 // Follows Omarchy's Setup > Language or the desktop language. Catalogs are
 // flat JSON objects from English source text to translation, one per
@@ -16,12 +17,16 @@
 class Translator : public QTranslator {
     Q_OBJECT
     Q_PROPERTY(QString language READ language NOTIFY changed)
+    Q_PROPERTY(QVariantList languages READ languages CONSTANT)
 
 public:
     explicit Translator(const QString &languageFile = {}, const QString &catalogDirectory = ":/i18n",
                         QObject *parent = nullptr);
 
     QString language() const { return m_language; }
+    QVariantList languages() const;
+    Q_INVOKABLE QString languageName(const QString &code) const;
+    static QStringList supportedLanguages();
     // An empty override follows the desktop again.
     void setOverride(const QString &language);
     bool isEmpty() const override { return m_strings.isEmpty(); }

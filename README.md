@@ -59,9 +59,10 @@ OmaPlayer pairs **PotPlayer’s shortcuts** with **mpv’s playback engine**.
 Click to pause, double-click for fullscreen, scroll for volume and right-click for tracks and controls.
 
 - **Video** resumes where you left off. Press `P` for picture in picture.
-- **Subtitles** load automatically, even in older encodings. Search dialogue with `Alt+E` or show two languages at once.
+- **Subtitles** load automatically, even in older encodings. Files such as `Movie.ar.srt` and `Movie.pt-BR.sdh.srt` follow your language preferences. Search dialogue with `Alt+E` or show two languages at once.
 - **Music** shows album art and synced lyrics from a matching `.lrc` file.
 - **Settings → Appearance** lets you follow your desktop theme or pick a theme and font.
+- **Settings → Language** follows your desktop or lets you choose from 42 options. The interface switches immediately, including right-to-left layouts.
 
 <p align="center">
   <a href="docs/screenshots/playback.webp"><img src="https://cdn.jsdelivr.net/gh/josephkim-arch/omaplayer@2e52afc3095571ce346c7daf38cd52685ab125e9/docs/screenshots/playback.webp" width="100%" alt="OmaPlayer playing DHH on the Lex Fridman Podcast with docked controls"></a>
@@ -130,7 +131,8 @@ Run `build/omaplayer` to try it without installing. Use `bin/install --user` for
 <summary>Dependencies and build options</summary>
 
 - C++17, make, pkg-config, Qt 6.4+ (qmake6, Quick, SVG, D-Bus), OpenGL, libmpv (mpv 0.35+), FFmpeg and xdg-utils.
-- Use Qt Wayland for Wayland sessions, `yt-dlp` for streaming and Noto Sans CJK for Chinese, Japanese and Korean text.
+- Use Qt Wayland for Wayland sessions and `yt-dlp` for streaming.
+- If you see boxes in place of letters, install the Noto fonts for your script. On Arch, use `noto-fonts` and, for Chinese, Japanese and Korean, `noto-fonts-cjk`.
 - Set `JOBS=4` to limit parallel builds. Run `bin/test-video` for a video rendering check.
 - Append `-s -- --git` to the install command for `main`, or `-s -- --build` to compile the release on Arch.
 

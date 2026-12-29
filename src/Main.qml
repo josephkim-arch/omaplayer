@@ -18,6 +18,9 @@ ApplicationWindow {
     color: "black"
     font.family: theme.fontFamily
     font.pixelSize: 13
+    // Include the overlay that owns the settings, sheets and menus.
+    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
 
     // Menus and sheets follow the Omarchy theme, light or dark; the bar and
     // the messages over the video use the theme's stage colors.
@@ -201,7 +204,7 @@ ApplicationWindow {
         for (var i = 0; i < tracks.length; ++i) {
             var track = tracks[i];
             if (track.type === type && track.selected)
-                return Format.trackLabel(track, qsTr("Track %1").arg(track.id));
+                return Format.trackLabel(track, qsTr("Track %1").arg(track.id), translator);
         }
         return qsTr("Off");
     }
@@ -217,10 +220,6 @@ ApplicationWindow {
         if (path.indexOf("://") >= 0 && !path.startsWith("file://"))
             return player.title || path;
         return Format.fileName(path);
-    }
-
-    function signed(value, digits) {
-        return (value > 0 ? "+" : "") + Number(value).toLocaleString(Qt.locale(), 'f', digits);
     }
 
     // What each action reports in the corner, read after mpv has applied it.
@@ -263,7 +262,7 @@ ApplicationWindow {
                        value: Number(player.speed).toLocaleString(Qt.locale(), 'f', 2) + "×" });
             break;
         case "sub-delay":
-            osd.show({ icon: "subtitles", label: qsTr("Subtitle sync"), value: qsTr("%1 s").arg(signed(player.subDelay, 1)) });
+            osd.show({ icon: "subtitles", label: qsTr("Subtitle sync"), value: qsTr("%1 s").arg(Format.signed(player.subDelay, 1)) });
             break;
         case "sub-heard":
         case "sub-seen":
@@ -352,13 +351,13 @@ ApplicationWindow {
             osd.show({ label: qsTr("Chapter"), value: qsTr("No more chapters") });
             break;
         case "audio-delay":
-            osd.show({ icon: "volume", label: qsTr("Audio sync"), value: qsTr("%1 s").arg(signed(player.audioDelay, 2)) });
+            osd.show({ icon: "volume", label: qsTr("Audio sync"), value: qsTr("%1 s").arg(Format.signed(player.audioDelay, 2)) });
             break;
         case "second-subtitle":
             var second = player.get("secondary-sid"), name = qsTr("Off");
             player.tracks.forEach(function (track) {
                 if (track.type === "sub" && track.id === second)
-                    name = Format.trackLabel(track, qsTr("Track %1").arg(track.id));
+                    name = Format.trackLabel(track, qsTr("Track %1").arg(track.id), translator);
             });
             osd.show({ icon: "subtitles", label: qsTr("Second subtitle"), value: name });
             break;
@@ -402,7 +401,7 @@ ApplicationWindow {
         case "clip-none":
             var from = actions.shortcut("loop-start"), to = actions.shortcut("loop-end");
             osd.show({ label: qsTr("Clip"), duration: 4000,
-                       value: from && to ? qsTr("press %1 to start it, %2 to end it").arg(from).arg(to)
+                       value: from && to ? qsTr("press %1 to start it, %2 to end it").arg(Format.isolate(from)).arg(Format.isolate(to))
                                          : qsTr("set where A-B repeat starts and ends") });
             break;
         case "clip-stream":
@@ -520,8 +519,6 @@ ApplicationWindow {
     Item {
         id: root
         anchors.fill: parent
-        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
-        LayoutMirroring.childrenInherit: true
 
         // Where the picture goes. mpv fills the whole window, and is told to
         // keep the video inside this rectangle.
@@ -690,6 +687,7 @@ ApplicationWindow {
                 anchors.top: parent.top
                 anchors.topMargin: 14
                 text: player.title
+                horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
                 color: theme.stageForeground
                 font.pixelSize: 13
@@ -717,16 +715,17 @@ ApplicationWindow {
         Osd {
             id: osd
             shadow: win.textShadow
-            x: 18
-            maxWidth: parent.width - 36
+            x: videoArea.x + 18
+            maxWidth: videoArea.width - 36
             y: win.fullscreen && topStrip.opacity > 0 ? 50 : 18
         }
 
         Loader {
             active: win.infoVisible && !player.idle
-            x: 18
+            x: osd.x
             y: osd.y + osd.implicitHeight + Math.round(osd.size * 0.8)
             sourceComponent: PlaybackInfo {
+                maxWidth: osd.maxWidth
                 layer.effect: win.textShadow
                 layer.enabled: win.textShadow !== null
             }

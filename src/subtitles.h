@@ -17,6 +17,10 @@ struct Track {
 };
 
 bool isSubtitle(const QString &path);
+QString languageTag(const QString &tag);
+
+// Store the converted text for playback and search, including split SAMI tracks.
+QString cacheText(const QString &directory, const QString &text, const QString &suffix);
 
 // Searchable, plain-text cues from ffmpeg's SRT output, in playback time.
 QVariantList lines(const QByteArray &srt, double delay);

@@ -56,6 +56,8 @@ Popup {
 
         Label {
             text: qsTr("Go to time")
+            width: parent.width
+            horizontalAlignment: Text.AlignLeft
             color: theme.foreground
             font.pixelSize: 14
             font.bold: true
@@ -80,6 +82,7 @@ Popup {
             width: parent.width
             text: field.invalid ? qsTr("That isn't a time in this file.")
                                 : qsTr("Length %1. Also takes 23:45, 90 (seconds), or 50%.").arg(Format.time(player.duration))
+            horizontalAlignment: Text.AlignLeft
             color: field.invalid ? theme.error : theme.muted
             font.pixelSize: 12
             wrapMode: Text.WordWrap

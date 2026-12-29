@@ -7,7 +7,7 @@ TARGET = omaplayer
 TEMPLATE = app
 
 # The one place the version lives; bin/release bumps it.
-VERSION = 1.5.1
+VERSION = 1.6.0
 DEFINES += OMAPLAYER_VERSION=\\\"$$VERSION\\\"
 
 # A version bump changes main's compiler flags, which make doesn't track.

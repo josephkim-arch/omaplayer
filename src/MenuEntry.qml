@@ -28,8 +28,8 @@ MenuItem {
     bottomPadding: 0
     topInset: gap
     bottomInset: 0
-    leftPadding: entry.tickable ? 30 : 14
-    rightPadding: 14
+    leftPadding: entry.tickable && !mirrored ? 30 : 14
+    rightPadding: entry.tickable && mirrored ? 30 : 14
     onTriggered: if (actionId !== "") actions.trigger(actionId)
 
     contentItem: Item {
@@ -44,6 +44,7 @@ MenuItem {
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             text: entry.text
+            horizontalAlignment: Text.AlignLeft
             color: entry.enabled ? theme.foreground : theme.muted
             font.pixelSize: 13
         }
@@ -71,7 +72,7 @@ MenuItem {
 
     // A tick for what's chosen in a list or switched on.
     indicator: Label {
-        x: 11
+        x: entry.mirrored ? entry.width - width - 11 : 11
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: entry.gap / 2
         visible: entry.tickable && entry.ticked

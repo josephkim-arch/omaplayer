@@ -109,6 +109,7 @@ private:
     QVariantMap m_session;
     QHash<QString, QStringList> m_bindings;
     QString m_language = "en";
+    QString m_appliedSubtitleFont;
     bool m_defaultPlayer = false;
     QString m_defaultPlayerError;
     QHash<QString, QStringList> m_sessionBindings;

@@ -9,6 +9,69 @@
 #include <QLocale>
 #include <QRegularExpression>
 
+// Keep the picker, saved preferences and desktop detection in agreement.
+static const struct {
+    const char *code, *name, *english;
+    const char *fallbackLocale = nullptr;
+} catalogs[] = {
+    {"en", "English", ""},
+    {"am", "አማርኛ", "Amharic"},
+    {"ar", "العربية", "Arabic"},
+    {"arz", "مصري", "Arabic (Egyptian)", "ar-EG"},
+    {"apc", "شامي", "Arabic (Levantine)", "ar-LB"},
+    {"apd", "عربي سوداني", "Arabic (Sudanese)", "ar-SD"},
+    {"bn", "বাংলা", "Bengali"},
+    {"bho", "भोजपुरी", "Bhojpuri", "hi-IN"},
+    {"yue", "粵語", "Cantonese", "zh-HK"},
+    {"zh-CN", "简体中文", "Chinese (Simplified)"},
+    {"zh-TW", "繁體中文", "Chinese (Traditional)"},
+    {"fr", "Français", "French"},
+    {"de", "Deutsch", "German"},
+    {"gu", "ગુજરાતી", "Gujarati"},
+    {"ha", "Hausa", "Hausa"},
+    {"he", "עברית", "Hebrew"},
+    {"hi", "हिन्दी", "Hindi"},
+    {"id", "Bahasa Indonesia", "Indonesian"},
+    {"it", "Italiano", "Italian"},
+    {"ja", "日本語", "Japanese"},
+    {"jv", "Basa Jawa", "Javanese"},
+    {"cjy", "晋语", "Jin Chinese", "zh-CN"},
+    {"kn", "ಕನ್ನಡ", "Kannada"},
+    {"ko", "한국어", "Korean"},
+    {"mr", "मराठी", "Marathi"},
+    {"nan", "閩南語", "Min Nan Chinese", "zh-TW"},
+    {"pcm", "Naijá", "Nigerian Pidgin", "en-NG"},
+    {"fa", "فارسی", "Persian"},
+    {"pt", "Português", "Portuguese"},
+    {"pnb", "پنجابی", "Punjabi (Western)", "pa-Arab-PK"},
+    {"ru", "Русский", "Russian"},
+    {"es", "Español", "Spanish"},
+    {"sw", "Kiswahili", "Swahili"},
+    {"tl", "Tagalog", "Tagalog", "fil-PH"},
+    {"ta", "தமிழ்", "Tamil"},
+    {"te", "తెలుగు", "Telugu"},
+    {"th", "ไทย", "Thai"},
+    {"tr", "Türkçe", "Turkish"},
+    {"ur", "اردو", "Urdu"},
+    {"vi", "Tiếng Việt", "Vietnamese"},
+    {"wuu", "吴语", "Wu Chinese", "zh-CN"},
+    {"yo", "Yorùbá", "Yoruba"},
+};
+
+QStringList Translator::supportedLanguages() {
+    QStringList codes;
+    for (const auto &catalog : catalogs)
+        codes.append(catalog.code);
+    return codes;
+}
+
+QVariantList Translator::languages() const {
+    QVariantList options;
+    for (const auto &catalog : catalogs)
+        options.append(QVariantMap{{"code", catalog.code}, {"name", catalog.name}, {"english", catalog.english}});
+    return options;
+}
+
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
@@ -21,15 +84,32 @@ Translator::Translator(const QString &languageFile, const QString &catalogDirect
     reload();
 }
 
-// Pick the first desktop language with a catalog. The two Chinese catalogs
-// correspond to writing systems, including outside mainland China and Taiwan.
+// Desktop tags sometimes name the same written language differently.
+static QString catalogCode(const QString &tag) {
+    const QString base = tag.section('-', 0, 0).toLower();
+    if (base == "fil" || base == "tgl")
+        return "tl";
+    if (base == "pa" && QLocale(tag).script() == QLocale::ArabicScript)
+        return "pnb";
+    if (base == "zh" || base == "cmn")
+        return QLocale("zh" + tag.mid(base.size())).script() == QLocale::TraditionalHanScript ? "zh-TW" : "zh-CN";
+    return base;
+}
+
+QString Translator::languageName(const QString &code) const {
+    const auto base = code.section('-', 0, 0).toLower();
+    for (const auto &catalog : catalogs)
+        if (catalog.code == base || catalog.code == code)
+            return catalog.name;
+    return {};
+}
+
 QString Translator::systemLanguage(const QStringList &uiLanguages) {
+    const auto supported = supportedLanguages();
     for (const QString &tag : uiLanguages) {
-        const QString base = tag.section('-', 0, 0);
-        if (base == "en" || base == "ko" || base == "ja")
-            return base;
-        if (base == "zh")
-            return QLocale(tag).script() == QLocale::TraditionalHanScript ? "zh-TW" : "zh-CN";
+        const auto code = catalogCode(QString(tag).replace('_', '-'));
+        if (supported.contains(code))
+            return code;
     }
     return "en";
 }
@@ -50,16 +130,16 @@ QString Translator::pluralCategory(const QString &language, long long count) {
     const long long n = count < 0 ? -count : count, n10 = n % 10, n100 = n % 100;
     const bool millions = n != 0 && n % 1000000 == 0;
     const bool teens = n100 >= 12 && n100 <= 14;
-    const QString code = language;
+    const QString code = language.section('-', 0, 0);
     auto in = [&](std::initializer_list<const char *> codes) {
         for (const char *c : codes) if (code == QLatin1String(c)) return true;
         return false;
     };
-    if (in({"ja", "ko", "zh-CN", "zh-TW", "th", "vi", "id", "ms"})) return "other";
-    if (in({"hi", "bn", "fa", "si"})) return n <= 1 ? "one" : "other";
-    if (in({"fr", "pt-BR"})) return n <= 1 ? "one" : millions ? "many" : "other";
-    if (in({"ca", "es-MX", "it", "pt"})) return n == 1 ? "one" : millions ? "many" : "other";
-    if (code == "fil") return (n10 == 4 || n10 == 6 || n10 == 9) ? "other" : "one";
+    if (in({"ja", "ko", "zh", "yue", "cjy", "nan", "wuu", "th", "id", "jv", "yo", "ms"})) return "other";
+    if (in({"hi", "bn", "fa", "si", "gu", "kn", "bho", "am", "pnb", "pcm", "vi"})) return n <= 1 ? "one" : "other";
+    if (code == "fr" || language == "pt" || language == "pt-BR") return n <= 1 ? "one" : millions ? "many" : "other";
+    if (in({"ca", "es", "it", "pt"})) return n == 1 ? "one" : millions ? "many" : "other";
+    if (in({"fil", "tl"})) return (n10 == 4 || n10 == 6 || n10 == 9) ? "other" : "one";
     if (code == "is") return n10 == 1 && n100 != 11 ? "one" : "other";
     if (in({"cs", "sk"})) return n == 1 ? "one" : n >= 2 && n <= 4 ? "few" : "other";
     if (code == "pl") return n == 1 ? "one" : n10 >= 2 && n10 <= 4 && !teens ? "few" : "many";
@@ -69,7 +149,7 @@ QString Translator::pluralCategory(const QString &language, long long count) {
     if (code == "lt") return n100 >= 11 && n100 <= 19 ? "other" : n10 == 1 ? "one" : n10 >= 2 ? "few" : "other";
     if (code == "lv") return n10 == 0 || (n100 >= 11 && n100 <= 19) ? "zero" : n10 == 1 ? "one" : "other";
     if (code == "ro") return n == 1 ? "one" : n == 0 || (n100 >= 1 && n100 <= 19) ? "few" : "other";
-    if (code == "ar") {
+    if (in({"ar", "arz", "apc", "apd"})) {
         if (n <= 2) return n == 0 ? "zero" : n == 1 ? "one" : "two";
         return n100 >= 3 && n100 <= 10 ? "few" : n100 >= 11 ? "many" : "other";
     }
@@ -89,7 +169,14 @@ QLocale Translator::formatLocale(const QString &language) {
         if (!name.isEmpty())
             return QLocale(name);
     }
-    return QLocale(language);
+    // Several ISO 639-3 languages have no Qt locale. "C" would also
+    // incorrectly display Shahmukhi and regional Arabic left to right.
+    const QLocale locale(language);
+    if (locale.language() == QLocale::C)
+        for (const auto &catalog : catalogs)
+            if (catalog.fallbackLocale && language.section('-', 0, 0) == catalog.code)
+                return QLocale(catalog.fallbackLocale);
+    return locale;
 }
 
 QString Translator::translate(const char *, const char *sourceText, const char *, int n) const {
@@ -134,7 +221,7 @@ void Translator::reload() {
     // the base language and the regional file over it (pt, then pt-BR), so a
     // missing string falls back toward English one step at a time.
     QHash<QString, QJsonValue> strings;
-    QStringList codes{"en", language.section('-', 0, 0), language};
+    QStringList codes{"en", catalogCode(language), language};
     codes.removeDuplicates();
     for (const auto &code : codes) {
         QFile catalog(m_catalogDirectory + "/" + code + ".json");

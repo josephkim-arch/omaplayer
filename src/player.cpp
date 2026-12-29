@@ -376,6 +376,8 @@ void Player::handleEvent(const mpv_event &event) {
         m_restoring = false;
         m_fallbackPath.clear();
         loadSubtitles();
+        if (!m_secondLanguage.isEmpty())
+            refresh("subtitle");
         // Read now: the corner shows them, and their change notices can
         // arrive after this event.
         refresh("position");
@@ -646,6 +648,23 @@ void Player::loadSubtitles() {
     addSubtitles(Subtitles::besides(m_path, m_subtitleMode), false);
 }
 
+// Preferences are expanded from specific to general (pt-BR, pt, por).
+// A generic track must not win just because it sorts before the exact one.
+static qsizetype preferredSubtitle(const QStringList &available, const QStringList &preferred) {
+    for (const auto &language : preferred) {
+        const auto want = language.trimmed().toLower();
+        if (want.isEmpty())
+            continue;
+        const auto exact = available.indexOf(want);
+        if (exact >= 0)
+            return exact;
+        for (qsizetype i = 0; i < available.size(); ++i)
+            if (available[i].startsWith(want + "-"))
+                return i;
+    }
+    return -1;
+}
+
 void Player::addSubtitles(const QStringList &paths, bool select) {
     const QString cache = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)).filePath("omaplayer/subtitles");
     QList<Subtitles::Track> tracks;
@@ -654,20 +673,10 @@ void Player::addSubtitles(const QStringList &paths, bool select) {
     if (tracks.isEmpty())
         return;
 
-    // Try languages in preference order, keeping file order within each.
-    qsizetype shown = -1;
-    for (const auto &language : get("slang").toList()) {
-        const QString want = language.toString().trimmed().toLower();
-        for (qsizetype i = 0; i < tracks.size(); ++i) {
-            const QString code = tracks[i].language.toLower();
-            if (!code.isEmpty() && (code == want || want.startsWith(code + "-") || code.startsWith(want + "-"))) {
-                shown = i;
-                break;
-            }
-        }
-        if (shown >= 0)
-            break;
-    }
+    QStringList languages;
+    for (const auto &track : tracks)
+        languages.append(track.language.toLower());
+    qsizetype shown = preferredSubtitle(languages, get("slang").toStringList());
     // Fall back to the first unless mpv already shows a subtitle.
     const QVariant current = get("sid");
     if (shown < 0 && (select || !current.isValid() || current.toString() == "no" || current.toBool() == false))
@@ -685,6 +694,8 @@ void Player::addSubtitles(const QStringList &paths, bool select) {
 
 void Player::addNextSubtitle() {
     if (m_subtitleQueue.isEmpty()) {
+        if (!m_secondLanguage.isEmpty())
+            refresh("subtitle");
         if (std::exchange(m_announceSubtitle, false))
             emit osd("subtitle");
         return;
@@ -1485,12 +1496,14 @@ void Player::setSecondLanguage(const QStringList &codes) {
         chooseSecondSubtitle();
 }
 
-// The first subtitle in the second language that isn't already showing goes
-// up top. Tracks arrive in steps (the file's own, then the files beside it),
-// so this runs on each change until one is found.
+// Wait for all the files beside the video before choosing the second
+// language. Otherwise an earlier fallback can hide a later exact match.
 void Player::chooseSecondSubtitle() {
-    if (m_secondLanguage.isEmpty() || m_secondChosen || m_idle)
+    if (m_secondLanguage.isEmpty() || m_secondChosen || m_idle || !m_loaded
+        || !m_subtitleQueue.isEmpty() || m_pendingOsd.key("sub-add") != 0)
         return;
+    QStringList languages;
+    QList<qint64> ids;
     for (const auto &item : m_tracks) {
         const QVariantMap track = item.toMap();
         if (track.value("type").toString() != "sub" || track.value("selected").toBool())
@@ -1498,12 +1511,13 @@ void Player::chooseSecondSubtitle() {
         const QString code = track.value("lang").toString().toLower();
         if (code.isEmpty())
             continue;
-        for (const auto &want : m_secondLanguage)
-            if (want == code || code.section('-', 0, 0) == want || want.section('-', 0, 0) == code) {
-                m_secondChosen = true;
-                set("secondary-sid", track.value("id").toLongLong());
-                return;
-            }
+        languages.append(code);
+        ids.append(track.value("id").toLongLong());
+    }
+    const auto index = preferredSubtitle(languages, m_secondLanguage);
+    if (index >= 0) {
+        m_secondChosen = true;
+        set("secondary-sid", ids[index]);
     }
 }
 

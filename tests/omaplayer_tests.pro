@@ -5,6 +5,7 @@ TARGET = omaplayer_tests
 TEMPLATE = app
 
 INCLUDEPATH += ../src
+RESOURCES += ../src/resources.qrc
 
 HEADERS += ../src/actions.h ../src/clipsaver.h ../src/music.h ../src/desktop.h ../src/mpris.h ../src/player.h ../src/sami.h ../src/settings.h ../src/subtitles.h ../src/textencoding.h ../src/theme.h ../src/thumbnailer.h ../src/timing.h ../src/translator.h
 SOURCES += omaplayer_tests.cpp ../src/actions.cpp ../src/clipsaver.cpp ../src/music.cpp ../src/desktop.cpp ../src/mpris.cpp ../src/player.cpp ../src/sami.cpp ../src/settings.cpp ../src/subtitles.cpp ../src/textencoding.cpp ../src/theme.cpp ../src/thumbnailer.cpp ../src/translator.cpp

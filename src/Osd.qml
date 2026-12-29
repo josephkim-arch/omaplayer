@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "Format.js" as Format
 
 // Corner messages the way Windows players draw them: one bold line on the
 // picture, top left, in the accent, outlined and shadowed so it reads over
@@ -66,7 +67,7 @@ Item {
                 id: message
                 width: Math.min(Math.ceil(metrics.advanceWidth) + 2, osd.maxWidth)
                 elide: Text.ElideMiddle
-                text: osd.label !== "" && osd.value !== "" ? osd.label + ": " + osd.value : osd.label + osd.value
+                text: osd.label !== "" && osd.value !== "" ? osd.label + ": " + Format.isolate(osd.value) : osd.label + osd.value
                 color: osd.ink
                 style: Text.Outline
                 styleColor: osd.edge

@@ -71,13 +71,12 @@ Rectangle {
             anchors.left: parent.left
             anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            visible: x + implicitWidth + (counter.visible ? counter.implicitWidth + 10 : 0) <= buttons.x - 4
-            text: qsTr("Playlist")
+            visible: implicitWidth + (counter.visible ? counter.implicitWidth + 10 : 0) <= header.width - buttons.width - 24
+            text: qsTr("Playlist").toLocaleUpperCase()
             color: theme.stageMuted
             font.pixelSize: 10
             font.weight: Font.DemiBold
-            font.capitalization: Font.AllUppercase
-            font.letterSpacing: 1.4
+            font.letterSpacing: text === text.toLocaleLowerCase() ? 0 : 1.4
         }
         Label {
             id: counter
@@ -87,6 +86,7 @@ Rectangle {
             anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
             visible: player.playlistCount > 0
+            horizontalAlignment: Text.AlignLeft
             text: player.playlistPosition >= 0 ? (player.playlistPosition + 1) + " / " + player.playlistCount
                                                : player.playlistCount
             color: theme.stageForeground
@@ -191,6 +191,7 @@ Rectangle {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 verticalAlignment: TextInput.AlignVCenter
+                horizontalAlignment: TextInput.AlignLeft
                 color: panel.ink
                 selectionColor: theme.accent
                 selectedTextColor: theme.accentForeground
@@ -215,6 +216,7 @@ Rectangle {
                     verticalAlignment: Text.AlignVCenter
                     visible: filter.displayText === ""
                     text: qsTr("Find in playlist")
+                    horizontalAlignment: Text.AlignLeft
                     elide: Text.ElideRight
                     color: theme.stageMuted
                     font.pixelSize: 12
@@ -328,6 +330,7 @@ Rectangle {
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             text: panel.name(row.entry)
+            horizontalAlignment: Text.AlignLeft
             elide: Text.ElideMiddle
             color: row.playing ? theme.stageForeground : panel.shade(0.75)
             font.pixelSize: 12

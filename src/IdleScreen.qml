@@ -46,6 +46,9 @@ Rectangle {
 
             Row {
                 Layout.alignment: Qt.AlignHCenter
+                // The terminal cursor follows the Latin name.
+                LayoutMirroring.enabled: false
+                LayoutMirroring.childrenInherit: true
                 spacing: 14
 
                 LogoMark {
@@ -82,12 +85,12 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("Recent files")
+                    text: qsTr("Recent files").toLocaleUpperCase()
+                    horizontalAlignment: Text.AlignLeft
                     color: theme.stageMuted
                     font.pixelSize: 10
                     font.weight: Font.DemiBold
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 1.4
+                    font.letterSpacing: text === text.toLocaleLowerCase() ? 0 : 1.4
                 }
                 Label {
                     text: qsTr("Clear")
@@ -150,12 +153,11 @@ Rectangle {
                         spacing: 7
 
                         Label {
-                            text: group.modelData.text
+                            text: group.modelData.text.toLocaleUpperCase()
                             color: theme.stageMuted
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
-                            font.capitalization: Font.AllUppercase
-                            font.letterSpacing: 1.4
+                            font.letterSpacing: text === text.toLocaleLowerCase() ? 0 : 1.4
                             bottomPadding: 2
                         }
 
@@ -168,6 +170,7 @@ Rectangle {
 
                                 Label {
                                     Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignLeft
                                     text: modelData.text
                                     color: Qt.rgba(idle.ink.r, idle.ink.g, idle.ink.b, 0.86)
                                     font.pixelSize: 12

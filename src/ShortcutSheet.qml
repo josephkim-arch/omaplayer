@@ -76,6 +76,7 @@ Popup {
                                 Label {
                                     Layout.fillWidth: true
                                     text: modelData.text
+                                    horizontalAlignment: Text.AlignLeft
                                     color: theme.foreground
                                     font.pixelSize: 13
                                     elide: Text.ElideRight

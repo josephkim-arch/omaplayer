@@ -8,6 +8,7 @@ Item {
     id: info
 
     property var rows: []
+    required property real maxWidth
     readonly property color ink: theme.stageForeground
     readonly property color edge: theme.stage
     readonly property int size: Math.round(Math.max(14, Math.min(30, (Window.window ? Window.window.height : 720) * 0.021)))
@@ -24,7 +25,7 @@ Item {
         if (value === undefined || value === null || value === "")
             return "";
         var text = String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        return "<font color=\"" + color + "\">" + text + "</font>";
+        return "<font color=\"" + color + "\">" + Format.isolate(text) + "</font>";
     }
 
     function line(label, parts) {
@@ -51,7 +52,7 @@ Item {
         var subtitle = qsTr("Off");
         player.tracks.forEach(function (track) {
             if (track.type === "sub" && track.selected && track["main-selection"] !== 1)
-                subtitle = Format.trackLabel(track, qsTr("Track %1").arg(track.id));
+                subtitle = Format.trackLabel(track, qsTr("Track %1").arg(track.id), translator);
         });
         var percent = player.duration > 0 ? " (" + number(100 * player.position / player.duration, 1) + "%)" : "";
         var c = theme;
@@ -99,7 +100,8 @@ Item {
                 style: Text.Outline
                 styleColor: info.edge
                 font.pixelSize: info.size
-                width: Math.min(implicitWidth, (Window.window ? Window.window.width : 1200) - 40)
+                anchors.left: parent.left
+                width: Math.min(implicitWidth, info.maxWidth)
                 elide: Text.ElideRight
             }
         }

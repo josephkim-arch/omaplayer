@@ -12,6 +12,9 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QProcess>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
 #include <QScopeGuard>
@@ -158,11 +161,20 @@ private slots:
     {
         QCOMPARE(Translator::systemLanguage({"en-GB", "ja"}), QString("en"));
         QCOMPARE(Translator::systemLanguage({"ko-KR"}), QString("ko"));
-        QCOMPARE(Translator::systemLanguage({"de-DE", "ja-JP"}), QString("ja"));
+        QCOMPARE(Translator::systemLanguage({"de-DE", "ja-JP"}), QString("de"));
         QCOMPARE(Translator::systemLanguage({"zh-Hans"}), QString("zh-CN"));
         QCOMPARE(Translator::systemLanguage({"zh-Hant"}), QString("zh-TW"));
         QCOMPARE(Translator::systemLanguage({"zh-HK"}), QString("zh-TW"));
-        QCOMPARE(Translator::systemLanguage({"fr-FR"}), QString("en"));
+        QCOMPARE(Translator::systemLanguage({"fi-FI", "ar-EG", "en"}), QString("ar"));
+        QCOMPARE(Translator::systemLanguage({"he-IL"}), QString("he"));
+        QCOMPARE(Translator::systemLanguage({"tr-TR"}), QString("tr"));
+        QCOMPARE(Translator::systemLanguage({"ur-Arab-PK"}), QString("ur"));
+        QCOMPARE(Translator::systemLanguage({"fr-FR"}), QString("fr"));
+        QCOMPARE(Translator::systemLanguage({"fil-PH"}), QString("tl"));
+        QCOMPARE(Translator::systemLanguage({"pa_Arab_PK"}), QString("pnb"));
+        QCOMPARE(Translator::systemLanguage({"pa-IN", "ta-IN"}), QString("ta"));
+        QCOMPARE(Translator::systemLanguage({"yue-Hant-HK"}), QString("yue"));
+        QCOMPARE(Translator::systemLanguage({"fi-FI"}), QString("en"));
 
         QTemporaryDir dir;
         Translator translator(dir.path() + "/language", dir.path());
@@ -194,6 +206,22 @@ private slots:
 
     void translatorPicksPluralForms()
     {
+        QCOMPARE(Translator::pluralCategory("ar-EG", 0), QString("zero"));
+        QCOMPARE(Translator::pluralCategory("ar", 2), QString("two"));
+        QCOMPARE(Translator::pluralCategory("ar", 7), QString("few"));
+        QCOMPARE(Translator::pluralCategory("ar", 11), QString("many"));
+        QCOMPARE(Translator::pluralCategory("ar", 100), QString("other"));
+        QCOMPARE(Translator::pluralCategory("he", 2), QString("two"));
+        QCOMPARE(Translator::pluralCategory("bn", 0), QString("one"));
+        QCOMPARE(Translator::pluralCategory("th", 1), QString("other"));
+        QCOMPARE(Translator::pluralCategory("apd", 5), QString("few"));
+        QCOMPARE(Translator::pluralCategory("ru", 21), QString("one"));
+        QCOMPARE(Translator::pluralCategory("es", 1000000), QString("many"));
+        QCOMPARE(Translator::pluralCategory("pt-BR", 0), QString("one"));
+        QCOMPARE(Translator::pluralCategory("pt-PT", 0), QString("other"));
+        QCOMPARE(Translator::pluralCategory("tl", 4), QString("other"));
+        QCOMPARE(Translator::pluralCategory("gu", 0), QString("one"));
+
         QTemporaryDir dir;
         write(dir.path() + "/language", "ru\n");
         write(dir.path() + "/ru.json", R"({"%n clips": {"one": "%n клип", "few": "%n клипа", "many": "%n клипов", "other": "%n клипа"}})");
@@ -201,6 +229,78 @@ private slots:
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.translate("Main", "%n clips", nullptr, 21), QString("%n клип"));
         QCOMPARE(translator.translate("Main", "%n clips", nullptr, 25), QString("%n клипов"));
+    }
+
+    void bundledCatalogsAreComplete()
+    {
+        auto catalog = [](const QString &code) {
+            QFile file(":/i18n/" + code + ".json");
+            return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+        };
+        auto placeholders = [](const QString &text) {
+            static const QRegularExpression token("%[1-9n]");
+            QStringList found;
+            auto matches = token.globalMatch(text);
+            while (matches.hasNext())
+                found.append(matches.next().captured());
+            found.sort();
+            return found;
+        };
+
+        // English uses the source strings except for plurals. Compare the full catalogs.
+        const auto keys = catalog("ko").keys();
+        QVERIFY(!keys.isEmpty());
+        for (const auto &code : Translator::supportedLanguages()) {
+            const auto strings = catalog(code);
+            QVERIFY2(!strings.isEmpty(), qPrintable(code));
+            if (code != "en")
+                QCOMPARE(strings.keys(), keys);
+            for (auto it = strings.begin(); it != strings.end(); ++it) {
+                const auto key = it.key();
+                const auto expected = placeholders(key);
+                const auto check = [&](const QString &value) {
+                    return !value.trimmed().isEmpty() && placeholders(value) == expected;
+                };
+                if (key.contains("%n")) {
+                    const auto forms = it.value().toObject();
+                    for (int count : {0, 1, 2, 3, 4, 11, 100, 1000000}) {
+                        const auto category = Translator::pluralCategory(code, count);
+                        QVERIFY2(check(forms.value(category).toString()), qPrintable(code + " " + key + " " + category));
+                    }
+                } else {
+                    QVERIFY2(check(it.value().toString()), qPrintable(code + " " + key));
+                }
+            }
+        }
+    }
+
+    void switchingInterfaceLanguage()
+    {
+        QTemporaryDir dir;
+        const QLocale locale;
+        const auto direction = QGuiApplication::layoutDirection();
+        const auto restore = qScopeGuard([&] {
+            QLocale::setDefault(locale);
+            QGuiApplication::setLayoutDirection(direction);
+        });
+        Translator translator(dir.filePath("language"));
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        Settings settings(&player, &actions, dir.filePath("settings.ini"));
+        const QStringList rtl{"ar", "he", "fa", "ur", "arz", "apc", "apd", "pnb"};
+        for (const auto &code : Translator::supportedLanguages()) {
+            settings.set("interface/language", code);
+            QCOMPARE(settings.value("interface/language").toString(), code);
+            translator.setOverride(code);
+            QCOMPARE(Translator::systemLanguage({code}), code);
+            QVERIFY2(!translator.languageName(code).isEmpty(), qPrintable(code));
+            QVERIFY2(Translator::formatLocale(code).language() != QLocale::C, qPrintable(code));
+            QCOMPARE(QGuiApplication::layoutDirection(), rtl.contains(code) ? Qt::RightToLeft : Qt::LeftToRight);
+            if (code != "en")
+                QVERIFY2(!translator.translate("Main", "Playback").isEmpty(), qPrintable(code));
+        }
+        translator.setOverride("tr");
+        QCOMPARE(translator.translate("Main", "Volume %1%").arg(80), QString("Ses düzeyi %80"));
     }
 
     // Actions
@@ -366,12 +466,93 @@ private slots:
     {
         QCOMPARE(Settings::languageCodes("ja"), QString("ja,jpn"));
         QCOMPARE(Settings::languageCodes("ko"), QString("ko,kor"));
-        QVERIFY(Settings::languageCodes("zh-TW").startsWith("zh-TW,zh,zh-Hant,chi,zho"));
+        QVERIFY(Settings::languageCodes("zh-TW").startsWith("zh-TW,zh-Hant,cht,zh,chi,zho"));
         QVERIFY(Settings::languageCodes("zh-CN").contains("zh-Hans"));
         QCOMPARE(Settings::languageCodes("pt-BR"), QString("pt-BR,pt,por"));
+        QCOMPARE(Settings::languageCodes("fre, es, fra"), QString("fr,fre,fra,es,spa"));
+        QCOMPARE(Settings::languageCodes("FIL"), QString("tl,fil,tgl"));
+        QCOMPARE(Settings::languageCodes("pnb"), QString("pnb,pa-Arab,pa-PK"));
         QCOMPARE(Settings::legacyCodepage("ko"), QString("cp949"));
         QCOMPARE(Settings::legacyCodepage("zh-TW"), QString("big5"));
         QCOMPARE(Settings::legacyCodepage("en"), QString("auto"));
+    }
+
+    void subtitleFilesRecognizeLanguageCodes()
+    {
+        QTemporaryDir dir;
+        for (const auto &code : Translator::supportedLanguages()) {
+            const auto tags = Settings::languageCodes(code).split(',');
+            QCOMPARE(tags.first(), code);
+            for (const auto &tag : tags) {
+                const auto path = dir.filePath("movie." + tag.toUpper() + ".srt");
+                write(path, "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+                const auto tracks = Subtitles::prepare(path, {}, code, dir.path());
+                QCOMPARE(tracks.size(), 1);
+                const auto actual = tracks.first().language;
+                if (code.startsWith("zh-") && tag != code)
+                    QVERIFY(actual == "zh" || actual == (code == "zh-TW" ? "zh-Hant" : "zh-Hans"));
+                else
+                    QCOMPARE(actual, code);
+            }
+        }
+        QVERIFY(Subtitles::languageTag("commentary").isEmpty());
+        QCOMPARE(Subtitles::languageTag("POR_br"), QString("pt-BR"));
+        QCOMPARE(Subtitles::languageTag("es-419"), QString("es-419"));
+        QCOMPARE(Subtitles::languageTag("tha"), QString("th"));
+        QCOMPARE(Subtitles::languageTag("tgl"), QString("tl"));
+        QCOMPARE(Subtitles::languageTag("pa-Arab-PK"), QString("pnb"));
+    }
+
+    void subtitleFilenameGuidesDecoding()
+    {
+        QTemporaryDir dir;
+        const QString base = dir.filePath("Film.01.");
+        const QString header = "1\n00:00:00,000 --> 00:00:10,000\n";
+        for (const auto &[tag, codepage, line] : QList<std::tuple<QString, QString, QString>>{
+                 {"THA.sdh", "cp874", "พบกันเวลา 10:30 น."},
+                 {"vi-VN", "cp1258", "Đường phố đã lên đèn, mời bạn trở về."},
+                 {"heb", "cp1255", "שָׁלוֹם עוֹלָם"},
+                 {"tr.forced", "cp1254", "Işıklar söndüğünde görüşürüz."}}) {
+            const auto path = base + tag + ".srt";
+            write(path, encode(header + line + "\n", codepage));
+            const auto tracks = Subtitles::prepare(path, {}, "en", dir.path());
+            QCOMPARE(tracks.size(), 1);
+            QCOMPARE(tracks.first().language, Subtitles::languageTag(tag.section('.', 0, 0)));
+            QFile file(tracks.first().path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromUtf8(file.readAll()), header + line + "\n");
+        }
+        write(base + "hi.srt", (header + "फ़िल्म\n").toUtf8());
+        write(base + "something.else.srt", "unrelated");
+        QCOMPARE(Subtitles::besides(base + "mkv", "exact").size(), 5);
+        QCOMPARE(Subtitles::prepare(base + "hi.srt", {}, "en", dir.path()).first().language, QString("hi"));
+
+        // Changing the hint must not reuse the first guess for an untagged file.
+        const auto path = dir.filePath("Film.srt");
+        write(path, encode(header + "Yarın nasılsın?\n", "cp1254"));
+        const auto western = Subtitles::prepare(path, {}, "en", dir.path()).first();
+        const auto turkish = Subtitles::prepare(path, {}, "tr", dir.path()).first();
+        QVERIFY(western.path != turkish.path);
+        QFile file(turkish.path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().contains("Yarın nasılsın?"));
+    }
+
+    void decodedSubtitleSurvivesAnUnavailableCache()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Film.he.srt");
+        const QString text = "1\n00:00:00,000 --> 00:00:03,000\nשָׁלוֹם, השעה 10:30\n";
+        write(path, QByteArray("\xff\xfe") + encode(text, "UTF-16LE"));
+        // A regular file in place of the directory also fails as root.
+        const auto cache = dir.filePath("cache");
+        write(cache, "blocked");
+        const auto tracks = Subtitles::prepare(path, {}, "en", cache);
+        QCOMPARE(tracks.size(), 1);
+        QVERIFY(tracks.first().path != path);
+        QFile file(tracks.first().path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(file.readAll()), text);
     }
 
     // Subtitle text in every encoding it turns up in, decoded with no hint
@@ -391,6 +572,11 @@ private slots:
         QTest::newRow("russian koi8") << "koi8-r" << "Привет! Как дела?\nЯ давно тебя не видел." << "en";
         QTest::newRow("greek") << "cp1253" << "Γεια σου! Τι κάνεις;\nΠού πας;" << "en";
         QTest::newRow("hebrew") << "cp1255" << "שלום! מה שלומך?\nלאן אתה הולך?" << "en";
+        QTest::newRow("hebrew with vowel points") << "cp1255" << "שָׁלוֹם עוֹלָם" << "he";
+        QTest::newRow("vietnamese tones") << "cp1258" << "Chúng ta sẽ gặp lại nhau lúc 10:30 nhé!" << "vi";
+        QTest::newRow("vietnamese short") << "cp1258" << "Cảm ơn bạn rất nhiều!" << "vi";
+        QTest::newRow("thai with clock") << "cp874" << "พบกันเวลา 10:30 น." << "th";
+        QTest::newRow("turkish dotted i") << "cp1254" << "Işıklar söndüğünde görüşürüz." << "tr";
         QTest::newRow("arabic") << "cp1256" << "مرحبا! كيف حالك؟\nإلى أين تذهب؟" << "en";
         QTest::newRow("thai") << "cp874" << "สวัสดีครับ วันนี้อากาศดีมาก" << "th";
         QTest::newRow("french") << "cp1252" << "Ça va? Très bien, merci.\nOù est la gare?" << "en";
@@ -1569,6 +1755,61 @@ private slots:
         QTRY_COMPARE(player.get("secondary-sid").toString(), QString("false"));
     }
 
+    void preferredSubtitleRegionAndSecondLanguage()
+    {
+        QTemporaryDir dir;
+        const QString clip = makeClip(dir.filePath("Film.mkv"));
+        const QByteArray time = "1\n00:00:00,000 --> 00:00:01,900\n";
+        write(dir.filePath("Film.pt.srt"), time + "Português\n");
+        write(dir.filePath("Film.pt_BR.sdh.srt"), time + "Sessão às 10:30\n");
+        write(dir.filePath("Film.en.srt"), time + "First on disk\n");
+        write(dir.filePath("Film.vie.srt"), time + "Chào bạn!\n");
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        Settings settings(&player, &actions, dir.filePath("settings.ini"));
+        settings.set("subtitles/language", "pt-BR, en");
+        settings.set("subtitles/second", "vi, en");
+        settings.set("subtitles/auto", "exact");
+        QVERIFY(loadPaused(player, clip));
+        QTRY_COMPARE(player.get("current-tracks/sub/lang").toString(), QString("pt-BR"));
+        QTRY_COMPARE(player.get("sub-text").toString(), QString("Sessão às 10:30"));
+        QTRY_COMPARE(player.get("secondary-sub-text").toString(), QString("Chào bạn!"));
+    }
+
+    void embeddedArabicSubtitleAndFontOverride()
+    {
+        QTemporaryDir dir;
+        const auto video = makeClip(dir.filePath("source.mkv"));
+        const auto film = dir.filePath("film.mkv");
+        const auto first = dir.filePath("first.srt"), second = dir.filePath("second.srt");
+        const QString words = "أهلاً بكم في العرض رقم 12 — الساعة 10:30";
+        write(first, "1\n00:00:00,000 --> 00:00:01,900\nWelcome\n");
+        write(second, "1\n00:00:00,000 --> 00:00:01,900\n" + words.toUtf8() + "\n");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-i", video, "-i", first, "-i", second,
+            "-map", "0", "-map", "1", "-map", "2", "-c", "copy",
+            "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=ara", film}), 0);
+        Player player(Player::Output::None);
+        Actions actions(&player);
+        Settings settings(&player, &actions, dir.filePath("settings.ini"));
+        settings.set("subtitles/language", "ar");
+        QVERIFY(loadPaused(player, film));
+        QTRY_COMPARE(player.get("sub-text").toString(), words);
+        if (QFontDatabase::hasFamily("Noto Sans Arabic UI"))
+            QTRY_COMPARE(player.get("sub-font").toString(), QString("Noto Sans Arabic UI"));
+        settings.set("subtitles/font", "My font");
+        player.set("sid", 1);
+        QTRY_COMPARE(player.get("sub-text").toString(), QString("Welcome"));
+        player.set("sid", 2);
+        QTRY_COMPARE(player.get("sub-text").toString(), words);
+        QTRY_COMPARE(player.get("sub-font").toString(), QString("My font"));
+        QSignalSpy lines(&player, &Player::subtitleLinesReady);
+        player.readSubtitleLines();
+        QTRY_COMPARE(lines.count(), 1);
+        const auto cues = lines.first().first().toList();
+        QCOMPARE(cues.size(), 1);
+        QCOMPARE(cues.first().toMap().value("text").toString(), words);
+    }
+
     void chaptersSayWhenThereAreNone()
     {
         QTemporaryDir dir;
@@ -1580,6 +1821,34 @@ private slots:
         player.command({"add", "chapter", "1"}, "chapter");
         QTRY_VERIFY_WITH_TIMEOUT(!osd.isEmpty(), 5000);
         QCOMPARE(osd.last().first().toString(), QString("chapter-none"));
+    }
+
+    void subtitleSearchMatchesOptionalMarks()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQml
+            import "Format.js" as Format
+            QtObject {
+                property string input
+                readonly property string key: Format.plain(input)
+            })", QUrl("qrc:/Test.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> search(component.create());
+        QVERIFY(search);
+        auto key = [&](const QString &text) {
+            search->setProperty("input", text);
+            return search->property("key").toString();
+        };
+        QCOMPARE(key("שָׁלוֹם"), key("שלום"));
+        QCOMPARE(key("أَهْلًا"), key("اهلا"));
+        QCOMPARE(key("می‌روم"), key("میروم"));
+        QCOMPARE(key("Đường"), key("duong"));
+        QCOMPARE(key("IŞIK"), key("ışık"));
+        QCOMPARE(key("Àwòrán"), key("aworan"));
+        QVERIFY(key("किताब") != key("कतब"));
+        QVERIFY(key("บ้าน") != key("บาน"));
     }
 
     void subtitleSearchUsesTheSelectedStream()

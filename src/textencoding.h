@@ -16,8 +16,10 @@ struct Result {
 };
 
 // forced: an iconv codepage name to use as is, or empty to detect.
-// language: Omarchy's language code, which breaks near ties.
+// language: the file's language tag or, without one, the user's language.
 Result decode(const QByteArray &bytes, const QString &forced = {}, const QString &language = {});
+
+QString legacyCodepage(const QString &language);
 
 // Strict conversion through iconv; invalid counts the bytes it had to skip.
 QString fromCodepage(const QByteArray &bytes, const QString &codepage, int *invalid = nullptr);

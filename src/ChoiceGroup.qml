@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 // Segmented choices: the picked one filled with the accent.
 Rectangle {
@@ -13,15 +14,16 @@ Rectangle {
     signal picked(string next)
 
     implicitWidth: row.implicitWidth + 4
-    implicitHeight: 28
+    implicitHeight: row.implicitHeight + 4
     radius: Math.max(6, theme.radius)
     color: "transparent"
     border.width: 1
     border.color: Qt.rgba(ink.r, ink.g, ink.b, 0.16)
 
-    Row {
+    RowLayout {
         id: row
         anchors.centerIn: parent
+        width: parent.width - 4
         spacing: 2
 
         Repeater {
@@ -33,7 +35,9 @@ Rectangle {
                 readonly property bool selected: String(modelData.value) === String(group.value)
 
                 implicitWidth: optionText.implicitWidth + 20
-                implicitHeight: 24
+                implicitHeight: Math.max(24, optionText.implicitHeight + 6)
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 radius: Math.max(4, theme.radius - 2)
                 color: selected ? group.accent
                      : hover.hovered ? Qt.rgba(group.ink.r, group.ink.g, group.ink.b, 0.08) : "transparent"
@@ -41,6 +45,9 @@ Rectangle {
                 Label {
                     id: optionText
                     anchors.centerIn: parent
+                    width: parent.width - 12
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
                     text: option.modelData.label
                     color: option.selected ? theme.accentForeground
                                            : Qt.rgba(group.ink.r, group.ink.g, group.ink.b, 0.75)

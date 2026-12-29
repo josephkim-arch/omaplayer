@@ -64,9 +64,13 @@ Rectangle {
     Label {
         anchors.left: parent.left
         anchors.leftMargin: 10
+        anchors.right: parent.right
+        anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         visible: input.text === "" && !input.activeFocus
         text: field.placeholder
+        horizontalAlignment: Text.AlignLeft
+        elide: Text.ElideRight
         color: Qt.rgba(field.ink.r, field.ink.g, field.ink.b, 0.4)
         font.pixelSize: 11
     }

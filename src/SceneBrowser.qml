@@ -87,8 +87,8 @@ Popup {
         spacing: 8
         readonly property int cellWidth: Math.floor((width - 3 * spacing) / 4)
 
-        Keys.onLeftPressed: browser.move(-1)
-        Keys.onRightPressed: browser.move(1)
+        Keys.onLeftPressed: browser.move(browser.mirrored ? 1 : -1)
+        Keys.onRightPressed: browser.move(browser.mirrored ? -1 : 1)
         Keys.onUpPressed: browser.move(-columns)
         Keys.onDownPressed: browser.move(columns)
         Keys.onReturnPressed: browser.jump(browser.selected)

@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
@@ -15,6 +16,9 @@
 
 #include "actions.h"
 #include "player.h"
+#include "subtitles.h"
+#include "textencoding.h"
+#include "translator.h"
 
 // Only timestamps go in the store. Removing a file from Recent doesn't
 // discard its bookmarks or leave another copy of the filename behind.
@@ -36,6 +40,10 @@ Settings::Settings(Player *player, Actions *actions, const QString &file, QObjec
         m_values.insert(spec.key, normalize(spec, m_store->value(spec.key, spec.fallback)));
     m_session = m_values;
 
+    connect(m_player, &Player::tracksChanged, this, [this] {
+        if (value("subtitles/font").toString().isEmpty())
+            apply("subtitles/font");
+    });
     connect(m_player, &Player::fileLoaded, this, [this] {
         const QString path = m_player->path();
         remember(path);
@@ -135,7 +143,7 @@ const QList<Settings::Spec> &Settings::specs() {
         {"interface/keymap", "omaplayer", {"omaplayer", "mpv"}},
         {"interface/theme", "auto"},
         {"interface/font", ""},
-        {"interface/language", "omarchy", {"omarchy", "en", "ko", "ja", "zh-CN", "zh-TW"}},
+        {"interface/language", "omarchy", QStringList{"omarchy"} + Translator::supportedLanguages()},
         {"interface/controls", "docked", {"docked", "floating"}},
         {"interface/remaining", false},
         {"interface/hideDelay", 2, {}, 1, 10},
@@ -240,6 +248,28 @@ void Settings::applyAll() {
         apply(spec.key);
 }
 
+// Generic fallback can mix tiny Arabic letters with full-size Latin digits
+// or select Japanese glyphs for Chinese. Use the selected track's script.
+static QString subtitleFont(const QVariantList &tracks) {
+    for (const auto &item : tracks) {
+        const auto track = item.toMap();
+        if (track.value("type") != "sub" || !track.value("selected").toBool())
+            continue;
+        const auto tag = Subtitles::languageTag(track.value("lang").toString());
+        const auto base = tag.section('-', 0, 0);
+        static const QSet<QString> arabic{"ar", "arz", "apc", "apd", "fa", "ur", "pnb"};
+        if (arabic.contains(base) && QFontDatabase::hasFamily("Noto Sans Arabic UI"))
+            return "Noto Sans Arabic UI";
+        static const QHash<QString, QString> cjk{
+            {"ko", "KR"}, {"ja", "JP"}, {"yue", "HK"}, {"wuu", "SC"}, {"cjy", "SC"}, {"nan", "TC"}};
+        const auto region = base == "zh" ? (QLocale(tag).script() == QLocale::TraditionalHanScript ? "TC" : "SC")
+                                         : cjk.value(base);
+        if (!region.isEmpty() && QFontDatabase::hasFamily("Noto Sans CJK " + region))
+            return "Noto Sans CJK " + region;
+    }
+    return "sans-serif";
+}
+
 void Settings::apply(const QString &key) {
     const QVariant value = m_values.value(key);
     if (key == "playback/resume")
@@ -304,7 +334,7 @@ void Settings::apply(const QString &key) {
         m_player->setSubtitleMode(value.toString());
     else if (key == "subtitles/language") {
         const QString chosen = value.toString().trimmed();
-        m_player->set("slang", chosen.isEmpty() ? languageCodes(m_language) : chosen);
+        m_player->set("slang", languageCodes(chosen.isEmpty() ? m_language : chosen));
         // Subtitles in the language being spoken only come up when forced.
         m_player->set("subs-with-matching-audio", m_player->mpvAtLeast(38) ? "forced" : "no");
     } else if (key == "subtitles/encoding") {
@@ -320,9 +350,13 @@ void Settings::apply(const QString &key) {
         m_player->set("sub-scale", value.toDouble());
     else if (key == "subtitles/lift")
         m_player->set("sub-pos", qRound(100 - value.toDouble() * 100));
-    else if (key == "subtitles/font")
-        m_player->set("sub-font", value.toString().isEmpty() ? QString("sans-serif") : value.toString());
-    else if (key == "subtitles/background") {
+    else if (key == "subtitles/font") {
+        const QString font = value.toString().isEmpty() ? subtitleFont(m_player->tracks()) : value.toString();
+        if (font != m_appliedSubtitleFont) {
+            m_appliedSubtitleFont = font;
+            m_player->set("sub-font", font);
+        }
+    } else if (key == "subtitles/background") {
         if (m_player->mpvAtLeast(39))
             m_player->set("sub-border-style", value.toBool() ? "background-box" : "outline-and-shadow");
         else
@@ -332,10 +366,7 @@ void Settings::apply(const QString &key) {
         // Styled (ASS) subtitles bring their own look; this puts ours on them.
         m_player->set("sub-ass-override", value.toBool() ? "force" : "scale");
     else if (key == "subtitles/second") {
-        QStringList codes;
-        for (const auto &code : value.toString().split(',', Qt::SkipEmptyParts))
-            codes += languageCodes(code.trimmed()).toLower().split(',');
-        m_player->setSecondLanguage(codes);
+        m_player->setSecondLanguage(languageCodes(value.toString()).toLower().split(',', Qt::SkipEmptyParts));
     }
     else if (key == "interface/keymap")
         m_actions->setKeymap(value.toString());
@@ -349,37 +380,43 @@ void Settings::setSystemLanguage(const QString &language) {
     apply("subtitles/language");
 }
 
-// What subtitle files in this language were written in before UTF-8, or
-// "auto" to let mpv detect it.
 QString Settings::legacyCodepage(const QString &language) {
-    static const QHash<QString, QString> codepages = {
-        {"ko", "cp949"}, {"ja", "cp932"}, {"zh-CN", "gb18030"}, {"zh-TW", "big5"},
-        {"ru", "cp1251"}, {"uk", "cp1251"}, {"bg", "cp1251"}, {"sr", "cp1251"},
-        {"pl", "cp1250"}, {"cs", "cp1250"}, {"sk", "cp1250"}, {"hr", "cp1250"}, {"sl", "cp1250"}, {"ro", "cp1250"},
-        {"el", "cp1253"}, {"tr", "cp1254"}, {"he", "cp1255"}, {"ar", "cp1256"}, {"fa", "cp1256"},
-        {"lt", "cp1257"}, {"lv", "cp1257"}, {"vi", "cp1258"}, {"th", "cp874"},
-    };
-    return codepages.value(language, "auto");
+    return TextEncoding::legacyCodepage(language);
 }
 
-// The codes a subtitle track might carry for a language, most specific
-// first: "zh-TW" gives zh-TW, zh, zh-Hant, chi, zho, cht.
-QString Settings::languageCodes(const QString &language) {
-    QStringList codes{language};
-    const QString base = language.section('-', 0, 0);
-    if (base != language)
+// mpv can see any of the ISO codes in an embedded track. Keep a requested
+// script or region ahead of the generic language, then try the next choice.
+QString Settings::languageCodes(const QString &languages) {
+    QStringList codes;
+    for (const auto &entry : languages.split(',', Qt::SkipEmptyParts)) {
+        const QString tag = entry.trimmed();
+        const QString language = Subtitles::languageTag(tag);
+        if (language.isEmpty()) {
+            if (!tag.isEmpty())
+                codes.append(tag);
+            continue;
+        }
+        const QString base = language.section('-', 0, 0);
+        codes.append(language);
+        if (base == "zh" && language != base) {
+            const bool traditional = QLocale(language).script() == QLocale::TraditionalHanScript;
+            codes += traditional ? QStringList{"zh-Hant", "zh-TW", "cht"} : QStringList{"zh-Hans", "zh-CN", "chs"};
+        }
         codes.append(base);
-    if (base == "zh")
-        codes.append(language == "zh-TW" ? QString("zh-Hant") : QString("zh-Hans"));
-    const QLocale::Language spoken = QLocale(language).language();
-    if (spoken != QLocale::C && spoken != QLocale::AnyLanguage)
+        const auto spoken = QLocale::codeToLanguage(base);
         for (auto type : {QLocale::ISO639Part2B, QLocale::ISO639Part2T}) {
             const QString code = QLocale::languageToCode(spoken, type);
-            if (!code.isEmpty() && !codes.contains(code))
+            if (!code.isEmpty())
                 codes.append(code);
         }
-    if (base == "zh")
-        codes.append(language == "zh-TW" ? QString("cht") : QString("chs"));
+        if (base == "tl") codes += QStringList{"tgl", "fil"};
+        if (base == "ar") codes.append("arb");
+        if (base == "fa") codes.append("pes");
+        if (base == "zh") codes.append("cmn");
+        if (base == "sw") codes.append("swh");
+        if (base == "pnb") codes += QStringList{"pa-Arab", "pa-PK"};
+    }
+    codes.removeDuplicates();
     return codes.join(',');
 }
 

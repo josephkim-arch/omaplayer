@@ -141,9 +141,11 @@ Item {
         spacing: 2
 
         Row {
+            anchors.left: parent.left
             spacing: 6
 
             Label {
+                id: changedMark
                 anchors.baseline: title.baseline
                 visible: row.changed
                 text: "●"
@@ -152,11 +154,15 @@ Item {
             }
             Label {
                 id: title
+                width: Math.min(implicitWidth, Math.max(0, labels.width - (row.changed ? changedMark.width + undo.width + 12 : 0)))
+                horizontalAlignment: Text.AlignLeft
+                wrapMode: Text.Wrap
                 text: row.entry.label || ""
                 color: row.ink
                 font.pixelSize: 13
             }
             Label {
+                id: undo
                 anchors.baseline: title.baseline
                 visible: row.changed
                 text: row.binding ? qsTr("(default)") : qsTr("(undo)")
@@ -179,15 +185,17 @@ Item {
             visible: (row.entry.description || "") !== ""
             width: parent.width
             text: row.entry.description || ""
+            horizontalAlignment: Text.AlignLeft
             color: Qt.rgba(row.ink.r, row.ink.g, row.ink.b, 0.72)
             font.pixelSize: 12
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
 
         Label {
             visible: row.note !== ""
             width: parent.width
             text: row.note
+            horizontalAlignment: Text.AlignLeft
             color: theme.accent
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -196,7 +204,7 @@ Item {
 
     Loader {
         id: control
-        x: row.stacked ? 16 : row.width - 16 - width
+        x: row.stacked !== row.LayoutMirroring.enabled ? 16 : row.width - 16 - width
         y: row.stacked ? labels.y + labels.height + 8 : (row.height - height) / 2
         width: item ? Math.min(item.implicitWidth, row.stacked ? row.room : row.room * 0.6) : 0
         height: item ? item.implicitHeight : 0
@@ -310,6 +318,7 @@ Item {
 
                     KeyCap {
                         id: cap
+                        anchors.left: parent.left
                         text: row.entry.labels ? (row.entry.labels[bound.index] || "") : ""
                     }
                     Label {
@@ -433,7 +442,7 @@ Item {
         id: factControl
         Item {
             readonly property string url: row.entry.url || ""
-            implicitWidth: Math.ceil(metrics.advanceWidth) + 2
+            implicitWidth: Math.ceil(metrics.advanceWidth) + 10
             implicitHeight: fact.implicitHeight
 
             TextMetrics {

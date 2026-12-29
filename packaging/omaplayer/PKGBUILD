@@ -9,6 +9,7 @@ license=('GPL-3.0-only')
 depends=('mpv' 'ffmpeg' 'qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'xdg-desktop-portal' 'hicolor-icon-theme')
 makedepends=('pkgconf')
 optdepends=('yt-dlp: play stream URLs'
+            'noto-fonts: Arabic, Ethiopic, Hebrew, Indic and Thai scripts in menus and subtitles'
             'noto-fonts-cjk: Chinese, Japanese, and Korean file names and subtitles')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('7fa67bdccda8535801e2049d7aa4d12aa8eedb204304bf2b6d1c87adcb69c2f9')

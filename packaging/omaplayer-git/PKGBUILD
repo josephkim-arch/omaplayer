@@ -10,6 +10,7 @@ license=('GPL-3.0-only')
 depends=('mpv' 'ffmpeg' 'qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg' 'xdg-desktop-portal' 'hicolor-icon-theme')
 makedepends=('git' 'pkgconf')
 optdepends=('yt-dlp: play stream URLs'
+            'noto-fonts: Arabic, Ethiopic, Hebrew, Indic and Thai scripts in menus and subtitles'
             'noto-fonts-cjk: Chinese, Japanese, and Korean file names and subtitles')
 provides=("$_pkgname")
 conflicts=("$_pkgname")

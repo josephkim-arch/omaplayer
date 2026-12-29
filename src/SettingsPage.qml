@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.impl
 import QtQuick.Layouts
+import "Format.js" as Format
 
 // Settings, laid out the way OmaControl lays out Omarchy's: a sidebar with
 // search, a page of framed groups, a strip of what changed above and the keys
@@ -46,7 +47,8 @@ Popup {
     // name keys, or "" when the layout gives it none.
     function keyFor(id) {
         actions.list;
-        return actions.shortcut(id);
+        const key = actions.shortcut(id);
+        return key ? Format.isolate(key) : "";
     }
 
     function seekKeys(back, forward) {
@@ -338,12 +340,10 @@ Popup {
                         rows: [
                             { key: "radio:language:omarchy", type: "radio", setting: "interface/language", value: "omarchy",
                               label: qsTr("Follow system language") },
-                            { key: "radio:language:en", type: "radio", setting: "interface/language", value: "en", label: "English" },
-                            { key: "radio:language:ko", type: "radio", setting: "interface/language", value: "ko", label: "한국어", description: "Korean" },
-                            { key: "radio:language:ja", type: "radio", setting: "interface/language", value: "ja", label: "日本語", description: "Japanese" },
-                            { key: "radio:language:zh-CN", type: "radio", setting: "interface/language", value: "zh-CN", label: "简体中文", description: "Chinese (Simplified)" },
-                            { key: "radio:language:zh-TW", type: "radio", setting: "interface/language", value: "zh-TW", label: "繁體中文", description: "Chinese (Traditional)" },
-                        ]
+                        ].concat(translator.languages.map(function (language) {
+                            return { key: "radio:language:" + language.code, type: "radio", setting: "interface/language",
+                                     value: language.code, label: language.name, description: language.english };
+                        }))
                     },
                 ]
             },
@@ -398,14 +398,14 @@ Popup {
     readonly property var groups: {
         if (query.trim() === "")
             return pages[pageIndex].groups;
-        var words = query.trim().toLowerCase().split(/\s+/), found = [];
+        var words = Format.plain(query.trim()).split(/\s+/), found = [];
         for (var p = 0; p < pages.length; ++p)
             for (var g = 0; g < pages[p].groups.length; ++g) {
                 var group = pages[p].groups[g];
                 var rows = group.rows.filter(function (row) {
-                    var haystack = [row.label, row.description || "", row.value || "", pages[p].title, group.title]
+                    var haystack = Format.plain([row.label, row.description || "", row.value || "", pages[p].title, group.title]
                         .concat((row.options || []).map(function (option) { return option.label; }))
-                        .concat(row.labels || []).join(" ").toLowerCase();
+                        .concat(row.labels || []).join(" "));
                     return words.every(function (word) { return haystack.indexOf(word) >= 0; });
                 });
                 if (rows.length > 0)
@@ -541,12 +541,12 @@ Popup {
         case Qt.Key_Left:
         case Qt.Key_H:
             if (entry)
-                stepRequested(entry.key, -1);
+                stepRequested(entry.key, mirrored ? 1 : -1);
             break;
         case Qt.Key_Right:
         case Qt.Key_L:
             if (entry)
-                stepRequested(entry.key, 1);
+                stepRequested(entry.key, mirrored ? -1 : 1);
             break;
         case Qt.Key_Space:
         case Qt.Key_Return:
@@ -732,9 +732,10 @@ Popup {
                 id: search
                 readonly property bool inHeader: header.width >= 820
                 parent: inHeader ? header : sidebar
-                x: inHeader ? sidebar.width + 20 : 10
+                anchors.left: parent.left
+                anchors.leftMargin: inHeader ? sidebar.width + 20 : 10
                 y: inHeader ? 7 : 10
-                width: inHeader ? Math.min(600, headerActions.x - x - 18) : sidebar.width - 20
+                width: inHeader ? Math.min(600, header.width - sidebar.width - headerActions.width - 52) : sidebar.width - 20
                 height: 32
                 radius: Math.min(8, theme.radius)
                 color: page.shade(0.025)
@@ -763,6 +764,7 @@ Popup {
                     selectedTextColor: theme.accentForeground
                     font.family: theme.fontFamily
                     font.pixelSize: 13
+                    horizontalAlignment: TextInput.AlignLeft
                     clip: true
                     onTextChanged: {
                         page.query = text;
@@ -786,9 +788,15 @@ Popup {
                     }
 
                     Label {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         visible: searchInput.text === ""
-                        text: qsTr("Search settings")
+                        text: search.inHeader ? qsTr("Search settings") : qsTr("Search")
+                        horizontalAlignment: Text.AlignLeft
+                        elide: Text.ElideRight
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 11
                         color: page.shade(0.64)
                         font.pixelSize: 13
                     }
@@ -830,7 +838,7 @@ Popup {
 
                     Rectangle {
                         width: parent.width
-                        height: 35
+                        height: Math.max(35, navTitle.implicitHeight + 4)
                         radius: Math.min(8, theme.radius)
                         color: navGroup.selected ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.15)
                               : navHover.hovered ? page.shade(0.07) : "transparent"
@@ -845,14 +853,18 @@ Popup {
                             color: navGroup.selected ? theme.accent : page.shade(0.8)
                         }
                         Label {
+                            id: navTitle
                             anchors.left: navIcon.right
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: navGroup.modelData.title
+                            horizontalAlignment: Text.AlignLeft
                             color: page.ink
                             anchors.right: parent.right
                             anchors.rightMargin: 4
-                            elide: Text.ElideRight
+                            wrapMode: Text.WordWrap
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 11
                             font.pixelSize: 13
                             font.weight: navGroup.selected ? Font.DemiBold : Font.Normal
                         }
@@ -897,7 +909,8 @@ Popup {
 
             Column {
                 id: content
-                x: 20
+                anchors.left: parent.left
+                anchors.leftMargin: 20
                 y: 22
                 width: Math.min(scroller.width - 40, 960)
                 spacing: 0
@@ -906,6 +919,7 @@ Popup {
                     width: parent.width
                     elide: Text.ElideRight
                     text: page.query === "" ? page.pages[page.pageIndex].title : qsTr("Results for “%1”").arg(page.query.trim())
+                    horizontalAlignment: Text.AlignLeft
                     color: page.ink
                     font.pixelSize: 26
                     font.weight: Font.DemiBold
@@ -914,6 +928,9 @@ Popup {
 
                 Label {
                     visible: page.query !== "" && page.groups.length === 0
+                    width: parent.width
+                    horizontalAlignment: Text.AlignLeft
+                    wrapMode: Text.Wrap
                     topPadding: 24
                     text: qsTr("Nothing matches. Try another word.")
                     color: page.shade(0.6)
@@ -932,6 +949,9 @@ Popup {
                         spacing: 4
 
                         Label {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignLeft
+                            wrapMode: Text.Wrap
                             text: group.modelData.title
                             color: page.ink
                             font.pixelSize: 15
@@ -940,7 +960,8 @@ Popup {
                         Label {
                             visible: group.modelData.note !== ""
                             width: parent.width
-                            wrapMode: Text.WordWrap
+                            horizontalAlignment: Text.AlignLeft
+                            wrapMode: Text.Wrap
                             text: group.modelData.note
                             color: page.shade(0.72)
                             font.pixelSize: 13
@@ -1022,14 +1043,17 @@ Popup {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: 32
+            height: Math.max(32, hints.implicitHeight + 12)
             color: page.shade(0.07)
 
-            Row {
+            Flow {
+                id: hints
                 anchors.left: parent.left
-                anchors.leftMargin: 16
+                anchors.right: parent.right
+                anchors.leftMargin: footer.width < 650 ? 8 : 16
+                anchors.rightMargin: anchors.leftMargin
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 20
+                spacing: footer.width < 650 ? 6 : 20
 
                 Repeater {
                     model: [

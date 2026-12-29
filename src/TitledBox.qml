@@ -22,7 +22,8 @@ Item {
 
     Rectangle {
         visible: box.title !== ""
-        x: Math.max(12, theme.radius + 6)
+        anchors.left: parent.left
+        anchors.leftMargin: Math.max(12, theme.radius + 6)
         width: titleLabel.implicitWidth + 12
         height: titleLabel.implicitHeight
         color: card.surface

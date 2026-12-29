@@ -20,7 +20,7 @@ SubMenu {
                                      "volume-up", "next-audio", "normalize", "window-size-50"]
     function tracks(type) {
         return player.tracks.filter(function (track) { return track.type === type; }).map(function (track) {
-            return { id: track.id, label: Format.trackLabel(track, qsTr("Track %1").arg(track.id)) };
+            return { id: track.id, label: Format.trackLabel(track, qsTr("Track %1").arg(track.id), translator) };
         });
     }
 

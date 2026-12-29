@@ -37,6 +37,7 @@ Rectangle {
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         text: picker.options.length > 0 ? picker.options[picker.current].label : ""
+        horizontalAlignment: Text.AlignLeft
         color: picker.ink
         font.pixelSize: 13
         elide: Text.ElideRight
@@ -62,7 +63,7 @@ Rectangle {
     Popup {
         id: menu
         y: picker.height + 4
-        x: picker.width - width
+        x: mirrored ? 0 : picker.width - width
         width: Math.max(picker.width, 340)
         margins: 8
         padding: 4
@@ -111,6 +112,7 @@ Rectangle {
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     text: option.modelData.label
+                    horizontalAlignment: Text.AlignLeft
                     color: option.index === picker.current ? theme.accent : picker.ink
                     font.family: option.modelData.family || theme.fontFamily
                     font.pixelSize: 13

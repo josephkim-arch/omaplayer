@@ -78,29 +78,30 @@ Popup {
     contentItem: Item {
         TextField {
             id: field
-            width: parent.width
+            anchors.left: parent.left
+            anchors.right: counter.left
+            anchors.rightMargin: counter.text ? 12 : 0
             placeholderText: qsTr("Find in subtitles")
             placeholderTextColor: theme.muted
             color: theme.foreground
             Material.accent: theme.accent
             font.pixelSize: 15
-            rightPadding: counter.implicitWidth + 18
+            horizontalAlignment: TextInput.AlignLeft
             onDisplayTextChanged: dialog.filter()
             Keys.onEscapePressed: dialog.close()
             Keys.onDownPressed: results.incrementCurrentIndex()
             Keys.onUpPressed: results.decrementCurrentIndex()
             Keys.onReturnPressed: event => dialog.choose(results.currentIndex, event.modifiers & Qt.ShiftModifier)
             Keys.onEnterPressed: event => dialog.choose(results.currentIndex, event.modifiers & Qt.ShiftModifier)
+        }
 
-            Label {
-                id: counter
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                text: results.count ? (results.currentIndex + 1) + " / " + results.count : ""
-                color: theme.muted
-                font.pixelSize: 12
-            }
+        Label {
+            id: counter
+            anchors.right: parent.right
+            anchors.verticalCenter: field.verticalCenter
+            text: results.count ? (results.currentIndex + 1) + " / " + results.count : ""
+            color: theme.muted
+            font.pixelSize: 12
         }
 
         ListView {
@@ -126,7 +127,8 @@ Popup {
 
                 Label {
                     id: timecode
-                    x: 10
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
                     y: 10
                     text: Format.time(row.modelData.start)
                     font.pixelSize: 12
@@ -134,8 +136,10 @@ Popup {
                 }
                 Label {
                     id: words
-                    x: timecode.x + Math.max(72, timecode.width + 14)
-                    width: parent.width - x - 8
+                    anchors.left: timecode.right
+                    anchors.leftMargin: Math.max(14, 72 - timecode.width)
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.modelData.text
                     textFormat: Text.PlainText

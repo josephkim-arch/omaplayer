@@ -1,10 +1,7 @@
 #include "sami.h"
 #include "subtitles.h"
 
-#include <QCryptographicHash>
-#include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QHash>
 #include <QMap>
 #include <QRegularExpression>
@@ -175,10 +172,6 @@ QList<Sami::Track> Sami::convert(const QString &path, const QString &forced, con
         if (!keys.contains(it.key()))
             keys.append(it.key());
 
-    QDir().mkpath(directory);
-    const QByteArray stamp = (QFileInfo(path).absoluteFilePath() + QFileInfo(path).lastModified().toString(Qt::ISODateWithMs)).toUtf8();
-    const QString prefix = QString::fromLatin1(QCryptographicHash::hash(stamp, QCryptographicHash::Sha1).toHex().left(16));
-
     QList<Track> tracks;
     for (const auto &key : keys) {
         auto list = moments.value(key);
@@ -207,15 +200,9 @@ QList<Sami::Track> Sami::convert(const QString &path, const QString &forced, con
                                                         : classes.value(key).first;
         track.language = classes.value(key).second.isEmpty() ? languageFromClass(key) : classes.value(key).second;
         track.cues = count;
-        track.path = QDir(directory).filePath(prefix + "-" + (key.isEmpty() ? QStringLiteral("default") : key) + ".srt");
-        QFile out(track.path + ".part");
-        if (!out.open(QIODevice::WriteOnly) || out.write(Subtitles::keepKoreanWords(srt).toUtf8()) < 0)
-            continue;
-        out.close();
-        QFile::remove(track.path);
-        if (!QFile::rename(out.fileName(), track.path))
-            continue;
-        tracks.append(track);
+        track.path = Subtitles::cacheText(directory, Subtitles::keepKoreanWords(srt), "srt");
+        if (!track.path.isEmpty())
+            tracks.append(track);
     }
     return tracks;
 }

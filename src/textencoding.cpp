@@ -1,13 +1,29 @@
 #include "textencoding.h"
 
 #include <QHash>
+#include <QLocale>
 #include <QSet>
 #include <QStringDecoder>
 #include <cerrno>
 #include <iconv.h>
 
-namespace {
+QString TextEncoding::legacyCodepage(const QString &language) {
+    if (language.startsWith("zh-"))
+        return QLocale(language).script() == QLocale::TraditionalHanScript ? "big5" : "gb18030";
+    static const QHash<QString, QString> codepages = {
+        {"ko", "cp949"}, {"ja", "cp932"}, {"zh", "gb18030"}, {"yue", "big5"}, {"nan", "big5"},
+        {"wuu", "gb18030"}, {"cjy", "gb18030"},
+        {"ru", "cp1251"}, {"uk", "cp1251"}, {"bg", "cp1251"}, {"sr", "cp1251"},
+        {"pl", "cp1250"}, {"cs", "cp1250"}, {"sk", "cp1250"}, {"hr", "cp1250"}, {"sl", "cp1250"},
+        {"ro", "cp1250"}, {"hu", "cp1250"}, {"el", "cp1253"}, {"tr", "cp1254"}, {"he", "cp1255"},
+        {"ar", "cp1256"}, {"fa", "cp1256"}, {"ur", "cp1256"}, {"pnb", "cp1256"},
+        {"arz", "cp1256"}, {"apc", "cp1256"}, {"apd", "cp1256"}, {"lt", "cp1257"}, {"lv", "cp1257"},
+        {"et", "cp1257"}, {"vi", "cp1258"}, {"th", "cp874"},
+    };
+    return codepages.value(language.section('-', 0, 0), "auto");
+}
 
+namespace {
 // The codepages subtitles are written in, most widespread first, so a tie
 // goes to the likelier one.
 const QStringList &candidates() {
@@ -16,25 +32,6 @@ const QStringList &candidates() {
         "cp1253", "cp1256", "cp1255", "cp1257", "koi8-r",
     };
     return list;
-}
-
-// Thai and Vietnamese codepages turn almost any bytes into letters that look
-// fine one by one, so they're only tried when Omarchy runs in that language.
-const QStringList &hintedOnly() {
-    static const QStringList list = {"cp874", "cp1258"};
-    return list;
-}
-
-QString legacyFor(const QString &language) {
-    static const QHash<QString, QString> codepages = {
-        {"ko", "cp949"}, {"ja", "cp932"}, {"zh-CN", "gb18030"}, {"zh-TW", "big5"},
-        {"ru", "cp1251"}, {"uk", "cp1251"}, {"bg", "cp1251"}, {"sr", "cp1251"},
-        {"pl", "cp1250"}, {"cs", "cp1250"}, {"sk", "cp1250"}, {"hr", "cp1250"}, {"sl", "cp1250"},
-        {"ro", "cp1250"}, {"hu", "cp1250"}, {"el", "cp1253"}, {"tr", "cp1254"}, {"he", "cp1255"},
-        {"ar", "cp1256"}, {"fa", "cp1256"}, {"ur", "cp1256"}, {"lt", "cp1257"}, {"lv", "cp1257"},
-        {"et", "cp1257"}, {"vi", "cp1258"}, {"th", "cp874"},
-    };
-    return codepages.value(language);
 }
 
 QSet<char32_t> setOf(const char *utf8) {
@@ -127,7 +124,8 @@ const QSet<char32_t> &hebrew() {
 enum class Script { None, Latin, Hangul, Kana, Han, Cyrillic, Greek, Hebrew, Arabic, Thai };
 
 Script scriptOf(char32_t c) {
-    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7))
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7)
+        || (c >= 0x1EA0 && c <= 0x1EF9))
         return Script::Latin;
     if ((c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x3130 && c <= 0x318F))
         return Script::Hangul;
@@ -188,8 +186,10 @@ double weight(char32_t c, const QString &codepage) {
     }
     if (c >= 0x5D0 && c <= 0x5EA)
         return hebrew().contains(c) ? 1.0 : 0.65;
-    if (c >= 0x591 && c <= 0x5C7) // Hebrew points: absent from subtitles
+    if (c >= 0x591 && c <= 0x5C7)
         return -0.5;
+    if (c >= 0x1EA0 && c <= 0x1EF9) // Vietnamese vowels with tone marks
+        return 1.0;
     if (c >= 0x620 && c <= 0x64A)
         return 0.85;
     if (c >= 0xE01 && c <= 0xE2E)
@@ -268,7 +268,12 @@ double score(const QString &text, const QString &codepage, int invalid) {
         if ((c == 0x5DA || c == 0x5DD || c == 0x5DF || c == 0x5E3 || c == 0x5E5) && i + 1 < chars.size()
             && chars[i + 1] >= 0x5D0 && chars[i + 1] <= 0x5EA)
             total -= 1;
-        total += weight(c, codepage);
+        // Hebrew vowel points are meaningful after a letter or another
+        // point. A run of orphaned marks still counts against the guess.
+        if (c >= 0x5B0 && c <= 0x5C7 && i && chars[i - 1] >= 0x5B0 && chars[i - 1] <= 0x5EA)
+            total += 0.85;
+        else
+            total += weight(c, codepage);
     }
     if (considered == 0)
         return 1;
@@ -347,7 +352,10 @@ QString TextEncoding::fromCodepage(const QByteArray &bytes, const QString &codep
     iconv(converter, nullptr, nullptr, &cursor, &room);
     out.append(buffer, cursor - buffer);
     iconv_close(converter);
-    return QString::fromUtf8(out);
+    // iconv can emit Hebrew presentation forms or separate Vietnamese
+    // tone marks. Use the same spelling as ordinary Unicode input.
+    const QString text = QString::fromUtf8(out);
+    return codepage == "cp1255" || codepage == "cp1258" ? text.normalized(QString::NormalizationForm_C) : text;
 }
 
 TextEncoding::Result TextEncoding::decode(const QByteArray &bytes, const QString &forced, const QString &language) {
@@ -369,12 +377,13 @@ TextEncoding::Result TextEncoding::decode(const QByteArray &bytes, const QString
         return {fromCodepage(bytes, forced), forced};
 
     // Every codepage that reads the bytes at all, scored by how much the
-    // result reads like its language. The language Omarchy runs in gets a
-    // nudge, enough to settle a near tie and no more.
-    const QByteArray sample = bytes.size() > 65536 ? bytes.left(bytes.indexOf('\n', 65536) + 1) : bytes;
-    const QString preferred = legacyFor(language);
+    // result reads like its language. Use a whole line for the sample.
+    const qsizetype end = bytes.size() > 65536 ? bytes.indexOf('\n', 65536) : -1;
+    const QByteArray sample = end < 0 ? bytes : bytes.left(end + 1);
+    const QString preferred = legacyCodepage(language);
     QStringList tried = candidates();
-    if (hintedOnly().contains(preferred))
+    // These codepages can make almost any byte sequence look plausible.
+    if (preferred == "cp874" || preferred == "cp1258")
         tried.prepend(preferred);
     Candidate best;
     for (const auto &codepage : tried) {

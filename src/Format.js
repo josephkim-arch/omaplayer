@@ -1,8 +1,23 @@
 .pragma library
 
-// Accents and capitals don't matter. Partial Hangul syllables match too.
+// Ignore optional vowel points and join controls in the search key only.
+// Keep vowel signs in Indic and Thai text. NFKD also lets partial Hangul match.
 function plain(text) {
-    return String(text).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return String(text).normalize("NFKD").toLowerCase()
+        .replace(/[\u0300-\u036f\u200c\u200d\u2060]/g, "")
+        .replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]/g, "")
+        .replace(/[\u0640\u064b-\u065f\u0670]/g, "")
+        .replace(/ı/g, "i").replace(/đ/g, "d");
+}
+
+// Keep a time range, filename or shortcut together inside a right-to-left
+// sentence. First Strong Isolate lets the value use its own direction.
+function isolate(value) {
+    return Qt.application.layoutDirection === Qt.RightToLeft ? "\u2068" + value + "\u2069" : value;
+}
+
+function signed(value, digits) {
+    return isolate((value > 0 ? "+" : "") + Number(value).toLocaleString(Qt.locale(), 'f', digits));
 }
 
 // Timecodes always show hours: 00:04:07.
@@ -39,12 +54,12 @@ function aspect(value) {
 
 // A track as people say it: its title, and its language in that language
 // ("日本語", "Русский") rather than a code. "Track 3" when it has neither.
-function trackLabel(track, fallback) {
+function trackLabel(track, fallback, translator) {
     var lang = track.lang || "";
     // A bare code names the language, not a country's variety of it.
     var native = lang === "en" || lang === "eng" ? "English" : lang !== "" ? Qt.locale(lang).nativeLanguageName : "";
     if (native === "" || native === "C")
-        native = lang;
+        native = translator.languageName(lang) || lang;
     else
         native = native.charAt(0).toUpperCase() + native.slice(1);
     var title = track.title && track.title !== lang ? track.title : "";

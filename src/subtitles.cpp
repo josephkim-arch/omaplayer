@@ -1,13 +1,15 @@
 #include "subtitles.h"
 
 #include <QCryptographicHash>
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QHash>
 #include <QSet>
+#include <QSaveFile>
+#include <QTemporaryDir>
 
 #include "sami.h"
 #include "textencoding.h"
@@ -27,26 +29,71 @@ bool isSami(const QString &suffix) {
     return suffix == "smi" || suffix == "sami";
 }
 
-// "Movie.ko.srt" → "ko"; the usual tags for the usual languages.
-QString languageTag(const QString &tag) {
-    static const QHash<QString, QString> known = {
-        {"ko", "ko"}, {"kor", "ko"}, {"kr", "ko"}, {"korean", "ko"}, {"한국어", "ko"}, {"한글", "ko"},
-        {"ja", "ja"}, {"jpn", "ja"}, {"jp", "ja"}, {"japanese", "ja"},
-        {"zh", "zh"}, {"chi", "zh"}, {"zho", "zh"}, {"chinese", "zh"}, {"chs", "zh-Hans"}, {"sc", "zh-Hans"},
-        {"cht", "zh-Hant"}, {"tc", "zh-Hant"}, {"zh-cn", "zh-CN"}, {"zh-tw", "zh-TW"}, {"zh-hans", "zh-Hans"}, {"zh-hant", "zh-Hant"},
-        {"en", "en"}, {"eng", "en"}, {"english", "en"}, {"es", "es"}, {"spa", "es"}, {"fr", "fr"}, {"fre", "fr"},
-        {"fra", "fr"}, {"de", "de"}, {"ger", "de"}, {"deu", "de"}, {"ru", "ru"}, {"rus", "ru"}, {"pt", "pt"},
-        {"por", "pt"}, {"pt-br", "pt-BR"}, {"it", "it"}, {"ita", "it"}, {"pl", "pl"}, {"pol", "pl"},
-    };
-    return known.value(tag.toLower());
+// Keep the language in Movie.pt-BR.sdh.srt. A lone .hi means Hindi.
+bool hasLanguageAndFlag(const QString &stem) {
+    static const QSet<QString> flags{"forced", "sdh", "cc", "hi"};
+    return flags.contains(stem.section('.', -1).toLower()) && !Subtitles::languageTag(stem.section('.', -2, -2)).isEmpty();
 }
 
-QString cachePath(const QString &directory, const QString &path, const QString &forced, const QString &suffix) {
-    const QFileInfo info(path);
-    // "v2": the cached copies now carry Korean word joiners.
-    const QByteArray key = (info.absoluteFilePath() + info.lastModified().toString(Qt::ISODateWithMs) + forced + "v2").toUtf8();
-    return QDir(directory).filePath(QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(16)) + "." + suffix);
 }
+
+QString Subtitles::cacheText(const QString &directory, const QString &text, const QString &suffix) {
+    // A different language hint can change the decoded text for the same file.
+    const QByteArray bytes = text.toUtf8();
+    const auto name = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha1).toHex()) + "." + suffix;
+    auto save = [&](const QString &folder) -> QString {
+        const QString path = QDir(folder).filePath(name);
+        if (QFileInfo(path).isReadable())
+            return path;
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            return {};
+        return path;
+    };
+    if (QDir().mkpath(directory)) {
+        const auto path = save(directory);
+        if (!path.isEmpty())
+            return path;
+    }
+
+    // mpv expects UTF-8 even if the cache is read-only. Keep a private
+    // copy until exit so both playback and subtitle search can read it.
+    static QTemporaryDir temporary;
+    qWarning("Cannot cache subtitles in %s, using temporary storage", qPrintable(directory));
+    return temporary.isValid() ? save(temporary.path()) : QString();
+}
+
+// Normalize ISO 639-1/2 spellings and keep regional and script subtags.
+// Some 639-3 languages have no Qt locale. Others have common file aliases.
+QString Subtitles::languageTag(const QString &tag) {
+    static const QHash<QString, QString> aliases = {
+        {"kr", "ko"}, {"korean", "ko"}, {"한국어", "ko"}, {"한글", "ko"},
+        {"jp", "ja"}, {"japanese", "ja"}, {"english", "en"}, {"chinese", "zh"},
+        {"chs", "zh-Hans"}, {"sc", "zh-Hans"}, {"cht", "zh-Hant"}, {"tc", "zh-Hant"},
+        {"cmn", "zh"}, {"arb", "ar"}, {"pes", "fa"}, {"swh", "sw"},
+        {"fil", "tl"}, {"tgl", "tl"}, {"tl", "tl"}, {"pa-pk", "pnb"}, {"pa-arab", "pnb"},
+        {"pa-arab-pk", "pnb"}, {"apc", "apc"}, {"apd", "apd"}, {"arz", "arz"},
+        {"pnb", "pnb"}, {"wuu", "wuu"}, {"nan", "nan"}, {"cjy", "cjy"},
+    };
+    const QString normalized = tag.toLower().replace('_', '-');
+    if (aliases.contains(normalized))
+        return aliases.value(normalized);
+    static const QRegularExpression pattern("^([a-z]{2,3})(?:-([a-z]{4}))?(?:-([a-z]{2}|[0-9]{3}))?$");
+    const auto match = pattern.match(normalized);
+    if (!match.hasMatch())
+        return {};
+    const auto base = match.captured(1);
+    QString code = aliases.value(base);
+    if (code.isEmpty())
+        code = QLocale::languageToCode(QLocale::codeToLanguage(base));
+    if (code.isEmpty() || code == "C")
+        return {};
+    const auto script = match.captured(2);
+    if (!script.isEmpty())
+        code += "-" + script.left(1).toUpper() + script.mid(1);
+    if (!match.captured(3).isEmpty())
+        code += "-" + match.captured(3).toUpper();
+    return code;
 }
 
 QVariantList Subtitles::lines(const QByteArray &srt, double delay) {
@@ -92,8 +139,10 @@ QStringList Subtitles::besides(const QString &video, const QString &mode) {
         if (suffix == "sub" && QFileInfo::exists(entry.dir().filePath(entry.completeBaseName() + ".idx")))
             continue;
         const QString name = entry.completeBaseName();
+        const auto suffixes = name.mid(base.size() + 1);
         const bool exact = name.compare(base, Qt::CaseInsensitive) == 0
-                           || (name.startsWith(base + ".", Qt::CaseInsensitive) && !name.mid(base.size() + 1).contains('.'));
+                           || (name.startsWith(base + ".", Qt::CaseInsensitive)
+                               && (!suffixes.contains('.') || (suffixes.count('.') == 1 && hasLanguageAndFlag(suffixes))));
         if (exact || (mode == "fuzzy" && name.contains(base, Qt::CaseInsensitive)))
             found.append(entry.absoluteFilePath());
     }
@@ -104,18 +153,20 @@ QList<Subtitles::Track> Subtitles::prepare(const QString &path, const QString &f
                                            const QString &cacheDirectory) {
     const QFileInfo info(path);
     const QString suffix = info.suffix().toLower();
-    QDir().mkpath(cacheDirectory);
+
+    const QString stem = info.completeBaseName();
+    const int field = stem.count('.') >= 2 && hasLanguageAndFlag(stem) ? -2 : -1;
+    const QString tag = stem.contains('.') ? stem.section('.', field, field) : QString();
+    const QString tagged = languageTag(tag);
+    const QString hint = tagged.isEmpty() ? language : tagged;
 
     if (isSami(suffix)) {
         QList<Track> tracks;
-        for (const auto &track : Sami::convert(path, forced, language, cacheDirectory))
-            tracks.append({track.path, track.name, track.language});
+        for (const auto &track : Sami::convert(path, forced, hint, cacheDirectory))
+            tracks.append({track.path, track.name, track.language.isEmpty() ? tagged : track.language});
         return tracks;
     }
 
-    // "Movie.ko.srt": the part after the video's name says the language.
-    const QString tag = info.completeBaseName().section('.', -1);
-    const QString tagged = info.completeBaseName().contains('.') ? languageTag(tag) : QString();
     const QString title = tagged.isEmpty() ? info.fileName() : tag;
 
     if (!textFormats().contains(suffix))
@@ -124,22 +175,14 @@ QList<Subtitles::Track> Subtitles::prepare(const QString &path, const QString &f
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return {};
-    const auto decoded = TextEncoding::decode(file.readAll(), forced, language);
+    const auto decoded = TextEncoding::decode(file.readAll(), forced, hint);
     const QString text = keepKoreanWords(decoded.text, suffix == "ass" || suffix == "ssa");
     if (decoded.encoding == "utf-8" && text == decoded.text)
         return {{path, title, tagged}};
 
-    // Written as UTF-8 next to the others in the cache, under a name that
-    // changes when the file or the chosen encoding does.
-    const QString target = cachePath(cacheDirectory, path, forced, suffix);
-    if (!QFileInfo::exists(target)) {
-        QFile out(target + ".part");
-        if (!out.open(QIODevice::WriteOnly) || out.write(text.toUtf8()) < 0)
-            return {{path, title, tagged}};
-        out.close();
-        if (!QFile::rename(out.fileName(), target))
-            return {{path, title, tagged}};
-    }
+    const auto target = cacheText(cacheDirectory, text, suffix);
+    if (target.isEmpty())
+        return {};
     return {{target, title, tagged}};
 }
 

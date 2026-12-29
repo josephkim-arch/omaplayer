@@ -36,6 +36,7 @@ Rectangle {
         anchors.rightMargin: 10
         y: 8
         text: recent.modelData.title || Format.fileName(recent.modelData.path)
+        horizontalAlignment: Text.AlignLeft
         color: theme.stageForeground
         font.pixelSize: 12
         elide: Text.ElideMiddle
@@ -63,7 +64,7 @@ Rectangle {
     // Where it stopped, or how long it is when it starts from the top.
     Label {
         id: clock
-        x: recent.started ? parent.width - width - 10 : 10
+        x: recent.started !== recent.LayoutMirroring.enabled ? parent.width - width - 10 : 10
         y: 26
         text: recent.started ? Format.time(recent.position) + " / " + Format.time(recent.duration)
             : recent.duration > 0 ? Format.time(recent.duration) : ""

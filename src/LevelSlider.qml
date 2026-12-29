@@ -36,6 +36,7 @@ Item {
             color: Qt.rgba(slider.ink.r, slider.ink.g, slider.ink.b, 0.16)
 
             Rectangle {
+                anchors.left: parent.left
                 width: parent.width * slider.fraction
                 height: parent.height
                 radius: parent.radius
@@ -47,7 +48,7 @@ Item {
             width: 14
             height: 14
             radius: 7
-            x: track.width * slider.fraction - width / 2
+            x: track.width * (slider.LayoutMirroring.enabled ? 1 - slider.fraction : slider.fraction) - width / 2
             anchors.verticalCenter: parent.verticalCenter
             color: slider.ink
             border.width: 2
@@ -60,6 +61,8 @@ Item {
             cursorShape: Qt.PointingHandCursor
 
             function apply(x) {
+                if (slider.LayoutMirroring.enabled)
+                    x = width - x;
                 var raw = slider.minimum + (slider.maximum - slider.minimum) * Math.max(0, Math.min(1, x / width));
                 slider.moved(Math.round(raw / slider.step) * slider.step);
             }
