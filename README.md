@@ -27,7 +27,7 @@
 curl -fsSL https://raw.githubusercontent.com/josephkim-arch/omaplayer/main/install.sh | bash
 ```
 
-**148 tests passed** on Omarchy · [Tests across Linux](#tested-across-linux)
+**1.24 MiB** Arch package (x86-64) · **148 tests passed** on Omarchy · [Tests across Linux](#tested-across-linux)
 
 - On **Omarchy, Arch and CachyOS**, the installer downloads a [pacman package](https://github.com/josephkim-arch/omaplayer/releases/latest) for x86-64 or ARM64.
 - On **Ubuntu, Debian, Fedora and openSUSE**, it builds OmaPlayer with your system’s Qt and mpv.
